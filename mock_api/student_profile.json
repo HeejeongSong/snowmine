@@ -1,0 +1,102 @@
+{
+  "student_id": "2456789",
+  "last_synced_at": "2026-11-26T09:00:00+09:00",
+  "source_system": "SMU_ACADEMIC_PORTAL_MOCK",
+  "basic_info": {
+    "name": "김스노우",
+    "phone": "010-2026-1126",
+    "email": "snow.kim@sookmyung.ac.kr",
+    "department": "인공지능공학부",
+    "double_major": "데이터사이언스 연계전공",
+    "grade": 4,
+    "semester": 2,
+    "status": "재학",
+    "expected_graduation": "2027-02"
+  },
+  "scholarships": [
+    {
+      "id": "SCH01",
+      "semester": "2025-2",
+      "name": "성적우수장학금(2종)",
+      "organization": "숙명여자대학교",
+      "checked_default": true
+    },
+    {
+      "id": "SCH02",
+      "semester": "2026-1",
+      "name": "SW중심대학 우수인재 장학금",
+      "organization": "SW중심대학사업단",
+      "checked_default": true
+    }
+  ],
+  "awards_and_penalties": [
+    {
+      "id": "AWD01",
+      "type": "수상",
+      "date": "2025-11",
+      "title": "교내 생성형 AI 캠퍼스 서비스 해커톤 최우수상",
+      "issuer": "숙명여자대학교 SW중심대학사업단",
+      "team_size": 4,
+      "note": "RAG 기반 학사 공지 Q&A 챗봇 프로토타입 개발",
+      "checked_default": true
+    },
+    {
+      "id": "AWD02",
+      "type": "수상",
+      "date": "2026-05",
+      "title": "공공데이터 활용 시각화 경진대회 장려상",
+      "issuer": "서울시 디지털재단",
+      "team_size": 3,
+      "note": "고령층 디지털 접근성 격차 대시보드 구현",
+      "checked_default": true
+    },
+    {
+      "id": "PEN01",
+      "type": "징계",
+      "date": null,
+      "title": "해당 없음",
+      "issuer": null,
+      "checked_default": false
+    }
+  ],
+  "extracurricular": [
+    {
+      "id": "EXT01",
+      "period": "2025.04 ~ 2025.11",
+      "title": "SSStar SW/AI 콘텐츠 서포터즈 2기",
+      "organization": "SW중심대학사업단",
+      "hours": 48,
+      "status": "수료 (우수 활동자 Bling Star 선정)",
+      "checked_default": true
+    },
+    {
+      "id": "EXT02",
+      "period": "2026.01 (3주 집중)",
+      "title": "AWS 클라우드 아키텍처 및 데이터 파이프라인 부트캠프",
+      "organization": "숙명 AWS Academy",
+      "hours": 36,
+      "status": "수료",
+      "checked_default": true
+    }
+  ],
+  "volunteer": [
+    {
+      "id": "VOL01",
+      "period": "2026.06 ~ 2026.08",
+      "title": "초·중등 SW/AI 해커톤 멘토링 봉사 (드림캠프)",
+      "organization": "숙명 SW교육연구단",
+      "hours": 24,
+      "status": "수료",
+      "checked_default": true
+    },
+    {
+      "id": "VOL02",
+      "period": "2025.09 ~ 2025.12",
+      "title": "지역사회 디지털 리터러시 교육 봉사",
+      "organization": "숙명 사회봉사센터",
+      "hours": 16,
+      "status": "인증 완료",
+      "checked_default": false
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+BotType = Literal["experience", "cover_letter", "interview"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    BAZE_API_KEY: str = "mock-api-key"
+
+    EXPERIENCE_BASE_URL: str = (
+        "https://factchat-cloud.mindlogic.ai/v1/gateway/chatbots/mock-experience"
+    )
+    COVER_LETTER_BASE_URL: str = (
+        "https://factchat-cloud.mindlogic.ai/v1/gateway/chatbots/mock-cover-letter"
+    )
+    INTERVIEW_BASE_URL: str = (
+        "https://factchat-cloud.mindlogic.ai/v1/gateway/chatbots/mock-interview"
+    )
+
+    EXPERIENCE_API_KEY: str = ""
+    COVER_LETTER_API_KEY: str = ""
+    INTERVIEW_API_KEY: str = ""
+
+    # Mindlogic gateway chatbots often ignore client-supplied system messages.
+    # Defaulting to user_prefix ensures [현재 시스템 상태] and XML docs are always received.
+    STATE_INJECTION_MODE: str = "user_prefix"
+
+    @property
+    def mock_api_dir(self) -> Path:
+        return PROJECT_ROOT / "mock_api"
+
+    @property
+    def workspace_dir(self) -> Path:
+        return PROJECT_ROOT / "workspace"
+
+    @property
+    def prompts_dir(self) -> Path:
+        return PROJECT_ROOT / "backend" / "prompts"
+
+    @property
+    def state_db_path(self) -> Path:
+        return self.workspace_dir / "state.db"
+
+    def get_bot_base_url(self, bot_type: BotType) -> str:
+        mapping = {
+            "experience": self.EXPERIENCE_BASE_URL,
+            "cover_letter": self.COVER_LETTER_BASE_URL,
+            "interview": self.INTERVIEW_BASE_URL,
+        }
+        return (mapping[bot_type] or "").strip()
+
+    def get_bot_api_key(self, bot_type: BotType) -> str:
+        specific = {
+            "experience": self.EXPERIENCE_API_KEY,
+            "cover_letter": self.COVER_LETTER_API_KEY,
+            "interview": self.INTERVIEW_API_KEY,
+        }[bot_type]
+        return (specific or self.BAZE_API_KEY or "").strip()
+
+    def get_bot_id_from_url(self, base_url: str) -> str:
+        parsed = urlparse(base_url)
+        parts = [p for p in parsed.path.split("/") if p]
+        return parts[-1] if parts else ""
+
+    def is_bot_mock(self, bot_type: BotType) -> bool:
+        api_key = self.get_bot_api_key(bot_type)
+        base_url = self.get_bot_base_url(bot_type)
+        bot_id = self.get_bot_id_from_url(base_url)
+        if not api_key or api_key.startswith("mock-"):
+            return True
+        if not base_url or bot_id.startswith("mock-"):
+            return True
+        return False
+
+    def get_bot_modes(self) -> dict[str, str]:
+        return {
+            bot: ("Mock" if self.is_bot_mock(bot) else "API")
+            for bot in ("experience", "cover_letter", "interview")
+        }
+
+
+settings = Settings()

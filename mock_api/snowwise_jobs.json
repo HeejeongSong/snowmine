@@ -1,0 +1,118 @@
+[
+  {
+    "job_id": "1080",
+    "company": "테크스노우 주식회사",
+    "position": "AI 서비스 기획 · 데이터 분석 인턴",
+    "employment_type": "채용연계형 인턴 (3개월)",
+    "location": "서울 강남구",
+    "deadline": "2026-12-15",
+    "source_type": "json",
+    "tags": [
+      "LLM",
+      "Python",
+      "SQL",
+      "서비스기획"
+    ],
+    "detail": {
+      "role": "AI 서비스 기획 및 사용자 로그 데이터 분석 인턴",
+      "responsibilities": [
+        "사내 생성형 AI 챗봇(RAG) 응답 품질 지표 설계 및 오류 케이스 분류",
+        "SQL·Python 기반 사용자 질문 패턴 및 이탈 구간 분석 리포트 작성",
+        "프롬프트 개선안 A/B 테스트 기획 및 결과 공유"
+      ],
+      "qualifications": [
+        "Python 또는 SQL을 활용한 데이터 전처리 및 기초 통계 분석 경험",
+        "생성형 AI(LLM) 기반 프로젝트 또는 서비스 기획 경험",
+        "데이터 근거를 바탕으로 협업 부서와 명확히 소통할 수 있는 분"
+      ],
+      "preferred": [
+        "RAG, 벡터 DB 또는 LLM 평가(Evaluation) 파이프라인 구축 경험",
+        "기술 블로그·SNS 등 IT 콘텐츠를 꾸준히 정리하고 공유한 경험"
+      ],
+      "documents": [
+        "이력서",
+        "자기소개서",
+        "포트폴리오(선택)"
+      ],
+      "process": "서류전형 → 1차 인사면접 → 2차 실무면접 → 최종합격"
+    }
+  },
+  {
+    "job_id": "1081",
+    "company": "클라우드브릿지 (CloudBridge)",
+    "position": "주니어 데이터 분석가 (신입)",
+    "employment_type": "정규직 (수습 3개월)",
+    "location": "서울 성동구 성수동",
+    "deadline": "2026-12-20",
+    "source_type": "image",
+    "image_path": "./mock_api/job_posters/job_02_poster.png",
+    "original_url": "https://snowise.sookmyung.ac.kr/mock/jobs/1081",
+    "tags": [
+      "포스터 공고",
+      "SQL",
+      "Python",
+      "AWS",
+      "BI 대시보드"
+    ],
+    "note": "통이미지 채용 포스터 — 시연에서는 포스터 텍스트를 사전 정리한 샘플 데이터(Mock)로 분석하며, 실제 환경에서는 멀티모달 Vision 연동 예정",
+    "detail": {
+      "role": "주니어 데이터 분석가 (신입)",
+      "responsibilities": [
+        "B2B SaaS 서비스의 사용자 행동 로그 추출(SQL) 및 핵심 지표(KPI) 대시보드 운영",
+        "Python을 활용한 비정형 텍스트·로그 데이터 전처리 및 이상치 탐지 파이프라인 보조",
+        "마케팅·제품팀 대상 데이터 기반 실험(A/B 테스트) 설계 및 인사이트 리포트 공유"
+      ],
+      "qualifications": [
+        "SQL 및 Python(Pandas 등)을 활용해 실제 데이터를 직접 정제·분석해 본 경험이 있는 분",
+        "문제 정의부터 지표 선정, 결과 검증까지 본인의 기여도와 수치 근거를 논리적으로 설명할 수 있는 분",
+        "비개발 직군과 협업하며 분석 결과를 이해하기 쉬운 문서·시각화 자료로 전달할 수 있는 분"
+      ],
+      "preferred": [
+        "AWS(S3, Athena, Redshift 등) 클라우드 환경에서 데이터 조회 또는 파이프라인 구축 경험",
+        "LLM·RAG 기반 서비스의 응답 품질 평가 또는 데이터 품질 개선 프로젝트 수행 경험",
+        "개인 기술 블로그, GitHub, 포트폴리오 등을 통해 분석 과정을 꾸준히 기록한 분"
+      ],
+      "documents": [
+        "자유 양식 이력서 (필수)",
+        "자기소개서 (필수)",
+        "프로젝트 포트폴리오 또는 GitHub (선택)"
+      ],
+      "process": "서류 전형(이력서·자소서) → 1차 인사면접(경험·협업 검증) → 2차 실무면접(프로젝트 팩트 검증) → 최종 합격(입사 조율)"
+    }
+  },
+  {
+    "job_id": "1079",
+    "company": "넥스트에듀AI",
+    "position": "에듀테크 AI 콘텐츠 · 프롬프트 엔지니어 인턴",
+    "employment_type": "체험형 인턴 (6개월)",
+    "location": "서울 용산구",
+    "deadline": "2026-12-28",
+    "source_type": "json",
+    "tags": [
+      "에듀테크",
+      "프롬프트 엔지니어링",
+      "콘텐츠"
+    ],
+    "detail": {
+      "role": "맞춤형 학습 AI 튜터 시나리오 설계 및 프롬프트 고도화",
+      "responsibilities": [
+        "학습자 수준별 AI 튜터 페르소나 및 시스템 프롬프트 설계",
+        "AI 답변의 할루시네이션 검출 및 교육적 안전장치(Guardrail) 테스트",
+        "사용자 인터뷰 기반 학습 UX 개선안 도출"
+      ],
+      "qualifications": [
+        "생성형 AI 프롬프트 설계 및 반복 개선(Iteration) 경험",
+        "문서화 및 체계적인 테스트 케이스 작성 능력"
+      ],
+      "preferred": [
+        "교육 봉사, 멘토링 또는 IT 교육 콘텐츠 제작 경험",
+        "Python 기초 스크립트를 활용한 API 테스트 경험"
+      ],
+      "documents": [
+        "이력서",
+        "자기소개서"
+      ],
+      "process": "서류전형 → 실무 과제 및 통합면접 → 최종합격"
+    }
+  }
+]

@@ -1,0 +1,14 @@
+services:
+  snowmine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: snowmine:latest
+    container_name: snowmine-app
+    restart: unless-stopped
+    ports:
+      - "80:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./workspace:/app/workspace
