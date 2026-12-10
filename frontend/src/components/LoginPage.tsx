@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck, UserCheck } from 'lucide-react';
-import { api } from '../api/client';
+import { api, getUrlModeOverride } from '../api/client';
 import type { SessionInfo } from '../types';
 
 interface LoginPageProps {
@@ -12,6 +12,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [password, setPassword] = useState('demo-pass-2026');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const urlMode = getUrlModeOverride();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +59,40 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             학생의 숨겨진 역량을 발굴하고, 교내 학사·비교과·봉사 데이터 연동부터 팩트 추적 자소서,
             SNOWISE 공고 기반 라운드제 모의면접까지 한 흐름으로 검증합니다.
           </p>
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-blue-950/60 border border-blue-700/60 px-3 py-1.5 text-[11px]">
+            <span className="text-blue-100">
+              실행 모드:{' '}
+              <strong className={urlMode === 'api' ? 'text-emerald-300' : 'text-sky-300'}>
+                {urlMode === 'mock'
+                  ? 'Mock 데모 (/mock)'
+                  : urlMode === 'api'
+                  ? '실제 API 연동 (/API)'
+                  : '.env 자동 감지 (/)'}
+              </strong>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <a
+                href="/mock"
+                className={`px-2 py-0.5 rounded font-semibold ${
+                  urlMode === 'mock'
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'bg-blue-800/80 text-blue-100 hover:bg-blue-700'
+                }`}
+              >
+                /mock
+              </a>
+              <a
+                href="/API"
+                className={`px-2 py-0.5 rounded font-semibold ${
+                  urlMode === 'api'
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-blue-800/80 text-blue-100 hover:bg-blue-700'
+                }`}
+              >
+                /API
+              </a>
+            </div>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">

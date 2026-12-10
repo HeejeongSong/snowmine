@@ -37,7 +37,10 @@ async def require_auth(
 
 
 @router.post("/login", response_model=LoginResponse)
-async def mock_login(req: LoginRequest) -> LoginResponse:
+async def mock_login(
+    req: LoginRequest,
+    x_bot_mode_override: Optional[str] = Header(default=None),
+) -> LoginResponse:
     # Security rule: NEVER log or store req.password.
     student_id = req.student_id.strip()
     if not student_id:
@@ -57,12 +60,15 @@ async def mock_login(req: LoginRequest) -> LoginResponse:
         department=basic.get("department", "인공지능공학부"),
         has_saved_progress=has_saved,
         saved_step=int(progress.get("current_step", 1)),
-        bot_modes=settings.get_bot_modes(),
+        bot_modes=settings.get_bot_modes(x_bot_mode_override),
     )
 
 
 @router.get("/me")
-async def get_me(session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+async def get_me(
+    session: dict[str, Any] = Depends(require_auth),
+    x_bot_mode_override: Optional[str] = Header(default=None),
+) -> dict[str, Any]:
     student_id = session["student_id"]
     profile = await school_api.get_student_profile(student_id)
     progress = await state_store.get_progress(student_id)
@@ -76,7 +82,7 @@ async def get_me(session: dict[str, Any] = Depends(require_auth)) -> dict[str, A
         "progress": progress,
         "interview_state": interview_state,
         "files": files,
-        "bot_modes": settings.get_bot_modes(),
+        "bot_modes": settings.get_bot_modes(x_bot_mode_override),
         "has_saved_progress": bool(progress.get("has_started") or files),
     }
 

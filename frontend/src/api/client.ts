@@ -17,6 +17,16 @@ import type {
 
 const TOKEN_KEY = 'career_ai_auth_token';
 
+export type UrlModeOverride = 'mock' | 'api' | null;
+
+export function getUrlModeOverride(): UrlModeOverride {
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (path === '/mock' || path.startsWith('/mock/')) return 'mock';
+  if (path === '/api' || path.startsWith('/api/')) return 'api';
+  return null;
+}
+
 export function getStoredToken(): string {
   return sessionStorage.getItem(TOKEN_KEY) || '';
 }
@@ -31,12 +41,16 @@ export function setStoredToken(token: string): void {
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
+  const modeOverride = getUrlModeOverride();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (modeOverride) {
+    headers['X-Bot-Mode-Override'] = modeOverride;
   }
   const resp = await fetch(path, { ...options, headers });
   if (!resp.ok) {
@@ -253,12 +267,17 @@ export async function streamChat(
   callbacks: StreamCallbacks
 ): Promise<void> {
   const token = getStoredToken();
+  const modeOverride = getUrlModeOverride();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+  if (modeOverride) {
+    headers['X-Bot-Mode-Override'] = modeOverride;
+  }
   const resp = await fetch('/api/chat/stream', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    headers,
     body: JSON.stringify(body),
   });
 

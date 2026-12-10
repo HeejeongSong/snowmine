@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, AsyncGenerator, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
 from backend.adapters.chatbot_client import (
@@ -32,23 +32,28 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
 @router.get("/modes")
-async def get_chat_modes(session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
-    return {"bot_modes": settings.get_bot_modes()}
+async def get_chat_modes(
+    session: dict[str, Any] = Depends(require_auth),
+    x_bot_mode_override: Optional[str] = Header(default=None),
+) -> dict[str, Any]:
+    return {"bot_modes": settings.get_bot_modes(x_bot_mode_override)}
 
 
 @router.get("/history/{bot_type}")
 async def get_chat_history(
     bot_type: BotType,
     session: dict[str, Any] = Depends(require_auth),
+    x_bot_mode_override: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
     student_id = session["student_id"]
     messages = await state_store.get_messages(student_id, bot_type)
     interview_state = (
         await state_store.get_interview_state(student_id) if bot_type == "interview" else None
     )
+    is_mock = settings.resolve_is_bot_mock(bot_type, x_bot_mode_override)
     return {
         "bot_type": bot_type,
-        "mode": chatbot_client.get_mode_label(bot_type),
+        "mode": "Mock" if is_mock else "API",
         "messages": messages,
         "interview_state": interview_state,
     }
@@ -130,11 +135,12 @@ def _sse_event(payload: dict[str, Any]) -> str:
 async def stream_chat(
     req: ChatRequest,
     session: dict[str, Any] = Depends(require_auth),
+    x_bot_mode_override: Optional[str] = Header(default=None),
 ) -> StreamingResponse:
     student_id = session["student_id"]
     bot_type: BotType = req.bot_type
-    mode_label = chatbot_client.get_mode_label(bot_type)
-    is_mock = chatbot_client.is_mock(bot_type)
+    is_mock = settings.resolve_is_bot_mock(bot_type, x_bot_mode_override)
+    mode_label = "Mock" if is_mock else "API"
 
     progress = await state_store.get_progress(student_id)
     # Requirement 8-3: block chatbot calls until student gives data transmission consent
@@ -295,6 +301,17 @@ async def stream_chat(
                 yield _sse_event({"type": "delta", "content": chunk})
         else:
             # REAL API CALL: never silently fall back to Mock on error!
+            if settings.is_bot_mock(bot_type):
+                yield _sse_event(
+                    {
+                        "type": "error",
+                        "message": (
+                            f"API 모드(/API)로 실행 중이지만 .env에 {bot_type} 챗봇의 실제 API 키 또는 BASE_URL이 설정되지 않았습니다. "
+                            "(.env에 실제 키/URL을 입력한 뒤 백엔드를 재시작해 주세요.)"
+                        ),
+                    }
+                )
+                return
             try:
                 api_messages = chatbot_client.build_messages(
                     history=history,
@@ -332,12 +349,21 @@ async def stream_chat(
                     "content": extracted_exp,
                 }
         elif bot_type == "cover_letter":
-            extracted_str = extract_approval_doc(full_reply, "strengths.md")
-            if extracted_str:
-                pending_approval = {
-                    "filename": "strengths.md",
-                    "content": extracted_str,
-                }
+            sub = req.sub_mode or "coach_b"
+            if sub == "coach_a":
+                extracted_str = extract_approval_doc(full_reply, "strengths.md")
+                if extracted_str:
+                    pending_approval = {
+                        "filename": "strengths.md",
+                        "content": extracted_str,
+                    }
+            else:
+                extracted_exp = extract_approval_doc(full_reply, "experience_notes.md")
+                if extracted_exp:
+                    pending_approval = {
+                        "filename": "experience_notes.md",
+                        "content": extracted_exp,
+                    }
             extracted_draft = extract_approval_doc(full_reply, "cover_letter_ai_draft.md")
             if extracted_draft:
                 await storage.write_file(

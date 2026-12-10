@@ -10,6 +10,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { BotModes } from '../types';
+import { getUrlModeOverride } from '../api/client';
 
 interface DemoCheckpointBarProps {
   currentStep: number;
@@ -44,6 +45,8 @@ export const DemoCheckpointBar: React.FC<DemoCheckpointBarProps> = ({
   onLogout,
   onReset,
 }) => {
+  const urlMode = getUrlModeOverride();
+
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-sm">
       {/* Top thin utility & demo badge bar */}
@@ -60,6 +63,30 @@ export const DemoCheckpointBar: React.FC<DemoCheckpointBarProps> = ({
           <span className="inline-flex items-center rounded bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
             데모용 가상 데이터
           </span>
+          <div className="inline-flex items-center rounded-md bg-slate-800 border border-slate-700 p-0.5 text-[11px]">
+            <a
+              href="/mock"
+              className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                urlMode === 'mock'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+              title="스크립트 기반 자동 Mock 데모 모드 (/mock)"
+            >
+              Mock (/mock)
+            </a>
+            <a
+              href="/API"
+              className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                urlMode === 'api'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+              title="실제 Mindlogic API 연동 모드 (/API)"
+            >
+              API (/API)
+            </a>
+          </div>
           <span className="hidden md:inline text-slate-400">|</span>
           <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-300">
             챗봇 상태:

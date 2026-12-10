@@ -61,6 +61,8 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [chatError, setChatError] = useState('');
+  const [pendingExpDoc, setPendingExpDoc] = useState<string | null>(null);
+  const [approvingExp, setApprovingExp] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // Fact-trace & editor state
@@ -175,11 +177,15 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
           setStreaming(false);
           const nextSt = (payload.progress?.cover_letter_stage || targetStage) as CoverStageId;
           setStage(nextSt);
+          if (payload.pending_approval?.filename === 'experience_notes.md') {
+            setPendingExpDoc(payload.pending_approval.content);
+          }
           if (payload.meta?.saved_ai_draft || payload.meta?.draft_generated) {
             const refreshed = await api.getParsedCoverLetter();
             setAiDraftText(refreshed.ai_draft);
             setEditorText(refreshed.ai_draft);
             setParsed(refreshed.parsed);
+            setExperiences(refreshed.experiences);
             setNotice('확정된 개요를 바탕으로 초안(cover_letter_ai_draft.md)과 문장별 근거 표를 생성했습니다.');
           }
         },
@@ -201,6 +207,28 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
       outline_confirmed: true,
     });
     setNotice('개요를 확인(승인)했습니다. 이제 [6. 초안 작성하기] 버튼을 누를 수 있습니다.');
+  };
+
+  const handleApproveExperience = async () => {
+    if (!pendingExpDoc) return;
+    setApprovingExp(true);
+    setChatError('');
+    try {
+      const res = await api.approveDoc('experience_notes.md', pendingExpDoc);
+      setPendingExpDoc(null);
+      const refreshed = await api.getParsedCoverLetter();
+      setExperiences(refreshed.experiences);
+      setNotice(
+        res.archived_previous
+          ? `experience_notes.md 갱신 승인 저장 완료 (기존 파일 백업: archive/${res.archived_previous})`
+          : 'experience_notes.md 갱신본이 승인 저장되었습니다.'
+      );
+      onDocumentsChanged();
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : '경험 기록 승인 저장 실패');
+    } finally {
+      setApprovingExp(false);
+    }
   };
 
   const toggleMaterial = (id: string) => {
@@ -608,6 +636,42 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
                   <div className="mx-4 my-1.5 p-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-1.5">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{chatError}</span>
+                  </div>
+                )}
+
+                {pendingExpDoc && (
+                  <div className="mx-4 my-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-2">
+                    <div className="font-bold text-amber-900">
+                      경험 원장(`experience_notes.md`) 갱신본이 제안되었습니다.
+                    </div>
+                    <p className="text-amber-800">
+                      승인 시 기존 파일은 `archive/` 폴더에 자동 백업되고 우측 경험 카드 목록이 즉시 갱신됩니다.
+                    </p>
+                    <details className="rounded-lg bg-white/80 border border-amber-200 p-2">
+                      <summary className="cursor-pointer font-semibold text-amber-900">
+                        갱신될 experience_notes.md 미리보기
+                      </summary>
+                      <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-[11px] text-slate-700 font-mono">
+                        {pendingExpDoc}
+                      </pre>
+                    </details>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={approvingExp}
+                        onClick={handleApproveExperience}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                      >
+                        {approvingExp ? '저장 중...' : '백업 후 experience_notes.md 갱신 승인'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingExpDoc(null)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-medium"
+                      >
+                        보류
+                      </button>
+                    </div>
                   </div>
                 )}
 

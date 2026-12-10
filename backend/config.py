@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,7 +59,10 @@ class Settings(BaseSettings):
             "cover_letter": self.COVER_LETTER_BASE_URL,
             "interview": self.INTERVIEW_BASE_URL,
         }
-        return (mapping[bot_type] or "").strip()
+        url = (mapping[bot_type] or "").strip().rstrip("/")
+        if url.endswith("/chat/completions"):
+            url = url[: -len("/chat/completions")]
+        return url
 
     def get_bot_api_key(self, bot_type: BotType) -> str:
         specific = {
@@ -84,9 +87,25 @@ class Settings(BaseSettings):
             return True
         return False
 
-    def get_bot_modes(self) -> dict[str, str]:
+    def normalize_mode_override(self, mode_override: Optional[str]) -> Optional[str]:
+        val = (mode_override or "").strip().lower()
+        if val in ("mock", "api"):
+            return val
+        return None
+
+    def resolve_is_bot_mock(
+        self, bot_type: BotType, mode_override: Optional[str] = None
+    ) -> bool:
+        override = self.normalize_mode_override(mode_override)
+        if override == "mock":
+            return True
+        if override == "api":
+            return False
+        return self.is_bot_mock(bot_type)
+
+    def get_bot_modes(self, mode_override: Optional[str] = None) -> dict[str, str]:
         return {
-            bot: ("Mock" if self.is_bot_mock(bot) else "API")
+            bot: ("Mock" if self.resolve_is_bot_mock(bot, mode_override) else "API")
             for bot in ("experience", "cover_letter", "interview")
         }
 
