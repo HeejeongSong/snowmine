@@ -60,6 +60,7 @@ def build_context_xml(documents: dict[str, Optional[str]]) -> str:
         "cover_letter",
         "target",
         "job_posting",
+        "job_analysis",
         "voice_metrics",
     ]
     blocks: list[str] = []

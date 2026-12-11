@@ -6,12 +6,15 @@ import type {
   InterviewReport,
   InterviewSetup,
   InterviewState,
+  JobAnalysis,
   JobPosting,
   ParsedCoverLetter,
   SessionInfo,
+  SttResponse,
   StudentProfile,
   UserProgress,
   VoiceMetrics,
+  VoiceMetricsAggregate,
   VoiceSample,
 } from '../types';
 
@@ -165,7 +168,10 @@ export const api = {
       body: JSON.stringify({ content, create_backup: createBackup }),
     }),
 
-  approveDoc: (filename: 'experience_notes.md' | 'strengths.md' | 'resume.md', content: string) =>
+  approveDoc: (
+    filename: 'experience_notes.md' | 'strengths.md' | 'resume.md' | 'job_analysis.md',
+    content: string
+  ) =>
     apiFetch<{ ok: boolean; filename: string; archived_previous: string | null; content: string }>(
       '/api/workspace/approve-doc',
       {
@@ -173,6 +179,8 @@ export const api = {
         body: JSON.stringify({ filename, content }),
       }
     ),
+
+  getJobAnalysis: () => apiFetch<JobAnalysis>('/api/workspace/job-analysis'),
 
   finalizeCoverLetter: (content: string) =>
     apiFetch<{ ok: boolean; filename: string; content: string; archived_previous: string | null }>(
@@ -231,6 +239,34 @@ export const api = {
   getVoiceSample: (roundNo: 1 | 2) =>
     apiFetch<VoiceSample>(`/api/voice/sample/${roundNo}`),
 
+  transcribeAudio: async (formData: FormData): Promise<SttResponse> => {
+    const token = getStoredToken();
+    const modeOverride = getUrlModeOverride();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (modeOverride) {
+      headers['X-Bot-Mode-Override'] = modeOverride;
+    }
+    const resp = await fetch('/api/voice/stt', {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!resp.ok) {
+      let detail = `음성 변환 실패 (HTTP ${resp.status})`;
+      try {
+        const errData = await resp.json();
+        if (errData?.detail) detail = errData.detail;
+      } catch {
+        // ignore json parse failure
+      }
+      throw new Error(detail);
+    }
+    return resp.json() as Promise<SttResponse>;
+  },
+
   loadCheckpoint: (step: number) =>
     apiFetch<{
       ok: boolean;
@@ -248,7 +284,10 @@ export interface StreamCallbacks {
     mode: 'Mock' | 'API';
     progress?: UserProgress;
     interview_state?: InterviewState | null;
-    pending_approval?: { filename: 'experience_notes.md' | 'strengths.md'; content: string } | null;
+    pending_approval?: {
+      filename: 'experience_notes.md' | 'strengths.md' | 'job_analysis.md';
+      content: string;
+    } | null;
     interview_report?: InterviewReport | null;
     meta?: Record<string, unknown>;
   }) => void;
@@ -261,7 +300,7 @@ export async function streamChat(
     message: string;
     sub_mode?: string;
     cover_letter_step?: string;
-    voice_metrics?: VoiceMetrics;
+    voice_metrics?: VoiceMetrics | VoiceMetricsAggregate;
     action?: string;
   },
   callbacks: StreamCallbacks

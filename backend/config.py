@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     COVER_LETTER_API_KEY: str = ""
     INTERVIEW_API_KEY: str = ""
 
+    # Whisper STT 설정 (OpenAI 직접 호출 기본)
+    STT_API_KEY: str = ""
+    STT_BASE_URL: str = "https://api.openai.com/v1"
+    STT_MODEL: str = "whisper-1"
+
     # Mindlogic gateway chatbots often ignore client-supplied system messages.
     # Defaulting to user_prefix ensures [현재 시스템 상태] and XML docs are always received.
     STATE_INJECTION_MODE: str = "user_prefix"
@@ -102,6 +107,10 @@ class Settings(BaseSettings):
         if override == "api":
             return False
         return self.is_bot_mock(bot_type)
+
+    def is_stt_configured(self) -> bool:
+        api_key = (self.STT_API_KEY or "").strip()
+        return bool(api_key) and not api_key.startswith("mock-")
 
     def get_bot_modes(self, mode_override: Optional[str] = None) -> dict[str, str]:
         return {

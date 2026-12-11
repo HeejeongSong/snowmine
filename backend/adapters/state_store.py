@@ -21,6 +21,7 @@ def default_interview_state() -> dict[str, Any]:
         "intensity": "기본(건조·회의적)",  # 기본(건조·회의적) | 완화(부드럽게)
         "setup": None,  # {"target_role": ..., "key_requirements": [...], "hardest_experience": ...}
         "voice_metrics_log": [],
+        "voice_metrics_summary": None,
         "raw_final_output": "",
         "parsed_feedback": None,
     }
@@ -30,6 +31,9 @@ def default_user_progress() -> dict[str, Any]:
     return {
         "current_step": 1,
         "selected_job_id": None,
+        "job_analysis_confirmed": False,
+        "job_analysis_job_id": None,
+        "cover_letter_stale": False,
         "consent_given": False,
         "cover_letter_stage": "input",  # input | interpret | material | questions | outline | draft
         "cover_letter_question": "",

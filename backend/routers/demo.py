@@ -32,7 +32,7 @@ async def load_checkpoint(
     student_id = session["student_id"]
     presets_dir = settings.mock_api_dir / "demo_presets"
 
-    # Step >= 1: ensure resume.md exists if jumping directly past step 1
+    # Step >= 2: ensure resume.md and experience_notes.md exist
     if step >= 2 and await storage.read_file(student_id, "resume.md") is None:
         profile = await school_api.get_student_profile(student_id)
         resume_md = build_resume_markdown(
@@ -45,28 +45,50 @@ async def load_checkpoint(
         )
         await storage.write_file(student_id, "resume.md", resume_md, archive_existing=False)
 
-    # Step >= 2: ensure experience_notes.md and cover_letter_ai_draft.md exist
-    if step >= 2:
-        if await storage.read_file(student_id, "experience_notes.md") is None:
-            exp_md = (presets_dir / "demo_experience_notes.md").read_text(encoding="utf-8")
-            await storage.write_file(student_id, "experience_notes.md", exp_md, archive_existing=False)
+    if step >= 2 and await storage.read_file(student_id, "experience_notes.md") is None:
+        exp_md = (presets_dir / "demo_experience_notes.md").read_text(encoding="utf-8")
+        await storage.write_file(student_id, "experience_notes.md", exp_md, archive_existing=False)
+
+    # Step == 2: keep job unselected if none chosen yet so user picks a job & runs competency analysis.
+    # Step >= 3: ensure a job (default 1081), target.md, confirmed job_analysis.md, and cover_letter_ai_draft.md exist.
+    progress = await state_store.get_progress(student_id)
+    if step >= 3:
+        job_id = progress.get("selected_job_id")
+        if not job_id:
+            job_id = "1081"
+            job = await school_api.get_job(job_id)
+            if job:
+                target_text = format_job_posting_text(job)
+                await storage.write_file(
+                    student_id, "target.md", f"# 선택 공고 요약\n\n{target_text}\n", archive_existing=False
+                )
+            progress = await state_store.update_progress(
+                student_id, {"selected_job_id": job_id}
+            )
+
+        has_valid_analysis = bool(
+            progress.get("job_analysis_confirmed")
+            and progress.get("job_analysis_job_id") == job_id
+            and await storage.read_file(student_id, "job_analysis.md") is not None
+        )
+        if not has_valid_analysis:
+            ja_path = presets_dir / f"demo_job_analysis_{job_id}.md"
+            if not ja_path.exists():
+                ja_path = presets_dir / "demo_job_analysis_1081.md"
+            ja_md = ja_path.read_text(encoding="utf-8")
+            await storage.write_file(student_id, "job_analysis.md", ja_md, archive_existing=False)
+            progress = await state_store.update_progress(
+                student_id,
+                {
+                    "job_analysis_confirmed": True,
+                    "job_analysis_job_id": job_id,
+                    "cover_letter_stale": False,
+                },
+            )
+
         if await storage.read_file(student_id, "cover_letter_ai_draft.md") is None:
             draft_md = (presets_dir / "demo_cover_letter_ai_draft.md").read_text(encoding="utf-8")
             await storage.write_file(student_id, "cover_letter_ai_draft.md", draft_md, archive_existing=False)
-
-    # Step >= 4: ensure default job 1081 selected if none chosen yet
-    # (On Step 3, keep unselected so user clicks the SNOWISE popup button to pick a job)
-    progress = await state_store.get_progress(student_id)
-    if step >= 4 and not progress.get("selected_job_id"):
-        job = await school_api.get_job("1081")
-        if job:
-            target_text = format_job_posting_text(job)
-            await storage.write_file(
-                student_id, "target.md", f"# 선택 공고 요약\n\n{target_text}\n", archive_existing=False
-            )
-            progress = await state_store.update_progress(
-                student_id, {"selected_job_id": "1081"}
-            )
 
     # Step >= 4: ensure finalized cover_letter_draft.md exists for interview
     if step >= 4 and await storage.read_file(student_id, "cover_letter_draft.md") is None:

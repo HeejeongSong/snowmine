@@ -15,6 +15,7 @@ CODEBLOCK_PATTERN = re.compile(
 )
 
 EXP_ID_PATTERN = re.compile(r"\bE\d{2}\b")
+JOB_COMPETENCY_ID_PATTERN = re.compile(r"\bJ\d{2}\b")
 
 
 def strip_ai_feedback_block(md_text: str) -> str:
@@ -168,23 +169,102 @@ def extract_markdown_codeblocks(text: str) -> list[str]:
 
 
 def extract_approval_doc(text: str, expected_type: str) -> Optional[str]:
-    """Extract experience_notes.md or strengths.md from chatbot markdown code blocks."""
+    """Extract job_analysis.md, experience_notes.md, strengths.md, or cover_letter_ai_draft.md from markdown code blocks."""
     blocks = extract_markdown_codeblocks(text)
     if not blocks:
         return None
+    if expected_type == "job_analysis.md":
+        for b in blocks:
+            if "# 공고 역량 분석" in b:
+                return b + "\n"
+        return None
     if expected_type == "experience_notes.md":
         for b in blocks:
+            if "# 공고 역량 분석" in b:
+                continue
             if "# 경험 상세 기록" in b or "## E01" in b:
                 return b + "\n"
     elif expected_type == "strengths.md":
         for b in blocks:
+            if "# 공고 역량 분석" in b:
+                continue
             if "강점" in b and ("## 강점" in b or "# 확인된 강점" in b or "strengths" in b.lower()):
                 return b + "\n"
     elif expected_type == "cover_letter_ai_draft.md":
         for b in blocks:
+            if "# 공고 역량 분석" in b:
+                continue
             if "## AI 피드백" in b:
                 return b + "\n"
     return None
+
+
+def parse_job_analysis(md_text: str) -> dict[str, Any]:
+    """
+    Parse job_analysis.md into structured J01..J06 competency items.
+    If parsing fails, preserve raw_text with parse_success=False.
+    """
+    raw = (md_text or "").strip()
+    if not raw:
+        return {
+            "parse_success": False,
+            "items": [],
+            "unverified_items": [],
+            "raw_text": "",
+        }
+
+    items: list[dict[str, str]] = []
+    # Match sections starting with ### J01. [역량명]
+    h3_pattern = re.compile(
+        r"(?m)^###\s+(J\d{2})[\.\s:-]+([^\n]+)\n(.*?)(?=\n###\s+J\d{2}|\n##\s+|\Z)",
+        flags=re.DOTALL,
+    )
+    for m in h3_pattern.finditer(raw):
+        comp_id = m.group(1).strip()
+        name = m.group(2).strip()
+        body = m.group(3).strip()
+        weight = "보통"
+        evidence = ""
+        question = ""
+        for line in body.splitlines():
+            clean = line.strip().lstrip("-").strip()
+            if clean.startswith("비중:"):
+                weight = clean.split("비중:", 1)[1].strip() or "보통"
+            elif clean.startswith("공고 근거:"):
+                evidence = clean.split("공고 근거:", 1)[1].strip()
+            elif clean.startswith("확인 질문:"):
+                question = clean.split("확인 질문:", 1)[1].strip()
+        items.append(
+            {
+                "id": comp_id,
+                "name": name,
+                "weight": weight,
+                "evidence": evidence,
+                "question": question,
+            }
+        )
+
+    unverified_sec = _extract_h2_section(raw, "공고에서 확인되지 않은 항목")
+    unverified_items = [
+        line.strip().lstrip("-").strip()
+        for line in unverified_sec.splitlines()
+        if line.strip().startswith("-") and line.strip().lstrip("-").strip() not in ("", "없음")
+    ]
+
+    if not items:
+        return {
+            "parse_success": False,
+            "items": [],
+            "unverified_items": unverified_items,
+            "raw_text": raw,
+        }
+
+    return {
+        "parse_success": True,
+        "items": items,
+        "unverified_items": unverified_items,
+        "raw_text": raw,
+    }
 
 
 def parse_interview_outputs(raw_text: str) -> dict[str, Any]:

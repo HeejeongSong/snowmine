@@ -269,23 +269,30 @@ def _build_mock_final_report(
         fb_lines.append(f"{idx}. {q}")
 
     fb_lines.extend(["", "## 6. 음성 발화 및 말버릇 분석"])
-    if voice_metrics_log:
-        latest = voice_metrics_log[-1]
-        spm = latest.get("speech_rate_spm", 412)
-        total_f = latest.get("total_fillers", 6)
-        fillers = latest.get("filler_counts") or {}
-        filler_str = ", ".join(f"'{k}' {v}회" for k, v in fillers.items())
-        pauses = latest.get("long_pauses_count", 2)
-        fb_lines.extend(
-            [
-                f"- (샘플 음성 데이터 기준) 발화 속도는 분당 {spm}음절({latest.get('speech_rate_status', '')}), 총 말버릇은 {total_f}회({filler_str}), 2초 이상 침묵은 {pauses}회로 측정되었습니다.",
-                "- 압박 질문 직후 '음', '어', '약간', '그니까' 같은 간투사가 집중되므로, 첫 문장을 '제가 직접 맡은 범위는 ~입니다'처럼 결론형으로 짧게 끊어 말하는 연습이 필요합니다.",
-            ]
+    summary_vm = state.get("voice_metrics_summary") or (voice_metrics_log[-1] if voice_metrics_log else None)
+    if summary_vm:
+        is_sample = summary_vm.get("is_sample", True)
+        spm = summary_vm.get("speech_rate_spm", 0)
+        total_f = summary_vm.get("total_fillers", 0)
+        fillers = summary_vm.get("filler_counts") or {}
+        filler_str = ", ".join(f"'{k}' {v}회" for k, v in fillers.items()) or "없음"
+        pauses = summary_vm.get("long_pauses_count", 0)
+        source_label = "샘플 음성 데이터 기준" if is_sample else "실측 음성 분석 기준(전사 기준, 일부 누락 가능)"
+        fb_lines.append(
+            f"- ({source_label}) 전체 평균 발화 속도는 분당 {spm}음절, 총 말버릇은 {total_f}회({filler_str}), 2초 이상 침묵은 {pauses}회로 집계되었습니다."
+        )
+        by_round = summary_vm.get("by_round") or {}
+        r1 = by_round.get("1R")
+        r2 = by_round.get("2R")
+        if r1 and r2 and r1.get("question_count", 0) > 0 and r2.get("question_count", 0) > 0:
+            fb_lines.append(
+                f"- 라운드별 비교: 1라운드({r1['question_count']}문항) 평균 분당 {r1['speech_rate_spm']}음절 · 말버릇 {r1['total_fillers']}회 · 2초 이상 침묵 {r1['long_pauses_count']}회 → 2라운드({r2['question_count']}문항) 평균 분당 {r2['speech_rate_spm']}음절 · 말버릇 {r2['total_fillers']}회 · 2초 이상 침묵 {r2['long_pauses_count']}회로 변화했습니다."
+            )
+        fb_lines.append(
+            "- 말버릇이 집중되는 답변 첫머리를 '제가 직접 맡은 범위는 ~입니다'처럼 결론형 짧은 문장으로 시작하고, 생각할 때는 간투사 대신 짧은 호흡으로 끊는 연습을 권장합니다."
         )
     else:
-        fb_lines.append(
-            "- 텍스트 위주 진행 또는 음성 샘플 미사용. (최종 리포트 화면의 말버릇 차트는 2라운드 샘플 데이터 기준으로 미리보기를 제공합니다.)"
-        )
+        fb_lines.append("- 음성 데이터 없음")
 
     fb_lines.extend(["", "## 7. 추가 확인이 필요한 사실"])
     for v in tpl["needs_verification"]:
@@ -344,9 +351,27 @@ def generate_mock_cover_letter_reply(
     question_turn: int,
     user_message: str,
     outline_confirmed: bool,
+    job_id: Optional[str] = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Generate Mock reply for Writing Coach chatbot (B — Coach A strengths / Coach B cover letter)."""
+    """Generate Mock reply for Writing Coach chatbot (B — Job Analysis / Coach A / Coach B)."""
     data = chatbot_client.load_mock_json("cover_letter_mock.json")
+
+    if sub_mode == "job":
+        target_job_id = (job_id or "1081").strip()
+        job_map = data.get("job_analysis") or {}
+        ja_block = job_map.get(target_job_id) or job_map.get("1081")
+        if not ja_block:
+            preset_path = settings.mock_api_dir / "demo_presets" / f"demo_job_analysis_{target_job_id}.md"
+            if not preset_path.exists():
+                preset_path = settings.mock_api_dir / "demo_presets" / "demo_job_analysis_1081.md"
+            ja_md = preset_path.read_text(encoding="utf-8").strip()
+            ja_block = f"```markdown\n{ja_md}\n```"
+        reply = (
+            f"선택하신 공고({target_job_id})의 핵심 역량 분석 결과입니다. "
+            "화면의 저장 카드에서 내용을 확인하고 승인해 주세요.\n\n"
+            f"{ja_block}"
+        )
+        return reply, {"job_analysis_ready": True}
 
     if sub_mode == "coach_a":
         if "확정" in user_message or "저장" in user_message or "개선안" in user_message:

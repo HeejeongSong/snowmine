@@ -53,7 +53,7 @@ class SaveFileRequest(BaseModel):
 
 
 class ApproveDocRequest(BaseModel):
-    filename: Literal["experience_notes.md", "strengths.md", "resume.md"]
+    filename: Literal["experience_notes.md", "strengths.md", "resume.md", "job_analysis.md"]
     content: str
 
 

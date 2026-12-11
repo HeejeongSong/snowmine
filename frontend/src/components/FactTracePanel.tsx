@@ -19,12 +19,19 @@ import {
   User,
 } from 'lucide-react';
 import { api, streamChat } from '../api/client';
-import type { ChatMessage, ExperienceEntry, ParsedCoverLetter } from '../types';
+import type {
+  ChatMessage,
+  ExperienceEntry,
+  JobAnalysis,
+  JobPosting,
+  ParsedCoverLetter,
+} from '../types';
 import { StrengthsPanel } from './StrengthsPanel';
 
 interface FactTracePanelProps {
   botMode: 'Mock' | 'API';
   ensureConsent: () => Promise<boolean>;
+  onGoToJobStep: () => void;
   onGoNext: () => void;
   onDocumentsChanged: () => void;
 }
@@ -46,11 +53,14 @@ const DEFAULT_PROMPT_QUESTION =
 export const FactTracePanel: React.FC<FactTracePanelProps> = ({
   botMode,
   ensureConsent,
+  onGoToJobStep,
   onGoNext,
   onDocumentsChanged,
 }) => {
   // Requirement 8-5: Strengths Analysis (Coach A) tab comes BEFORE Cover Letter (Coach B)
   const [activeTab, setActiveTab] = useState<'strengths' | 'cover_letter'>('strengths');
+  const [selectedJob, setSelectedJob] = useState<JobPosting | null>(null);
+  const [jobAnalysis, setJobAnalysis] = useState<JobAnalysis | null>(null);
 
   // Requirement 8-1: 6-step cover letter guided conversation state
   const [stage, setStage] = useState<CoverStageId>('input');
@@ -79,10 +89,12 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
 
   const loadData = async () => {
     try {
-      const [parsedRes, meRes, histRes] = await Promise.all([
+      const [parsedRes, meRes, histRes, jobsRes, jaRes] = await Promise.all([
         api.getParsedCoverLetter(),
         api.getMe(),
         api.getChatHistory('cover_letter'),
+        api.getJobs(),
+        api.getJobAnalysis(),
       ]);
       setAiDraftText(parsedRes.ai_draft);
       setFinalDraftText(parsedRes.final_draft);
@@ -90,6 +102,13 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
       setParsed(parsedRes.parsed);
       setExperiences(parsedRes.experiences);
       setChatMessages(histRes.messages || []);
+      setJobAnalysis(jaRes);
+      if (jobsRes.selected_job_id) {
+        const found = jobsRes.jobs.find((j) => j.job_id === jobsRes.selected_job_id) || null;
+        setSelectedJob(found);
+      } else {
+        setSelectedJob(null);
+      }
 
       const p = meRes.progress;
       if (p) {
@@ -139,9 +158,9 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
     setChatError('');
     setStreaming(true);
 
-    // Persist step metadata in SQLite
+    // Persist step metadata in SQLite (Step 3 = Cover Letter)
     await api.updateStep({
-      current_step: 2,
+      current_step: 3,
       cover_letter_stage: targetStage,
       cover_letter_question: questionInput,
       selected_materials: selectedMaterials,
@@ -202,7 +221,7 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
     setOutlineConfirmed(true);
     setChatError('');
     await api.updateStep({
-      current_step: 2,
+      current_step: 3,
       cover_letter_stage: 'outline',
       outline_confirmed: true,
     });
@@ -380,15 +399,91 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
           onClick={onGoNext}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
         >
-          <span>3단계 SNOWISE 공고로 이동</span>
+          <span>4단계 모의면접으로 이동</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Selected Job Chip & Competency Summary OR Gate/Stale Banner */}
+      {!jobAnalysis?.selected_job_id || !jobAnalysis.confirmed ? (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start gap-2.5 text-xs text-amber-950">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-bold text-sm">
+                {!jobAnalysis?.selected_job_id
+                  ? '먼저 2단계에서 지원할 SNOWISE 공고를 선택해 주세요.'
+                  : jobAnalysis.cover_letter_stale
+                  ? '공고가 변경되었습니다. 새 공고 기준으로 역량 분석을 다시 승인해 주세요.'
+                  : '선택한 공고의 역량 분석(job_analysis.md)이 아직 승인되지 않았습니다.'}
+              </div>
+              <p className="text-amber-900">
+                공고 선택 및 역량 분석 승인이 완료되어야 강점 분석(실습 A)과 자소서 코칭(실습 B) 챗봇을 호출할 수 있습니다.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToJobStep}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm shrink-0"
+          >
+            <span>2단계 SNOWISE 공고·역량으로 이동</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-indigo-200 px-4 py-3 shadow-sm space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-700 text-white font-bold text-[11px]">
+                선택 공고 {selectedJob?.job_id || jobAnalysis.selected_job_id}
+              </span>
+              <strong className="text-slate-900">
+                {selectedJob
+                  ? `${selectedJob.company} — ${selectedJob.position}`
+                  : '승인된 공고 기준'}
+              </strong>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                역량 분석 승인됨 ({jobAnalysis.items.length}개)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToJobStep}
+              className="text-[11px] font-semibold text-indigo-700 hover:underline"
+            >
+              공고·역량 분석 보기/변경
+            </button>
+          </div>
+          {jobAnalysis.items.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {jobAnalysis.items.map((item) => (
+                <span
+                  key={item.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-800"
+                  title={item.evidence}
+                >
+                  <strong className="font-mono text-indigo-700">{item.id}</strong>
+                  <span>{item.name}</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      item.weight.includes('높') ? 'text-rose-600' : 'text-slate-500'
+                    }`}
+                  >
+                    ({item.weight})
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Tab 1: Strengths Analysis (Coach A) */}
       {activeTab === 'strengths' ? (
         <StrengthsPanel
           botMode={botMode}
+          gateBlocked={!jobAnalysis?.confirmed}
           ensureConsent={ensureConsent}
           onGoToCoverLetterTab={() => setActiveTab('cover_letter')}
           onDocumentsChanged={onDocumentsChanged}

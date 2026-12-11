@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Camera,
+  CameraOff,
   CheckCircle2,
   Download,
   Edit3,
@@ -11,7 +13,13 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { InterviewReport, InterviewState, VoiceSample } from '../types';
+import { useMirrorCamera } from '../hooks/useMirrorCamera';
+import type {
+  InterviewReport,
+  InterviewState,
+  VoiceMetricsAggregate,
+  VoiceSample,
+} from '../types';
 
 interface FeedbackDashboardProps {
   onOpenDocumentEditor: (filename: string, hintPoint?: string) => void;
@@ -26,6 +34,8 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
   const [voiceSample2R, setVoiceSample2R] = useState<VoiceSample | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [rawTab, setRawTab] = useState<'feedback' | 'log'>('feedback');
+  const [practiceQIdx, setPracticeQIdx] = useState(0);
+  const mirrorCamera = useMirrorCamera();
 
   useEffect(() => {
     const load = async () => {
@@ -46,11 +56,26 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
   const structured = report?.structured || null;
   const parseFailed = report !== null && !report.parse_success;
 
-  // Use recorded sample metrics from interview if available, else 2R sample for chart preview
-  const voiceMetrics =
+  // Prefer aggregated real/recorded summary from interview_state; fallback to 2R sample for preview
+  const savedSummary: VoiceMetricsAggregate | null =
+    interviewState?.voice_metrics_summary || null;
+  const latestLog =
     interviewState?.voice_metrics_log && interviewState.voice_metrics_log.length > 0
-      ? interviewState.voice_metrics_log[interviewState.voice_metrics_log.length - 1]
-      : voiceSample2R?.voice_metrics || null;
+      ? (interviewState.voice_metrics_log[
+          interviewState.voice_metrics_log.length - 1
+        ] as VoiceMetricsAggregate)
+      : null;
+  const voiceMetrics: VoiceMetricsAggregate | null =
+    savedSummary ||
+    latestLog ||
+    (voiceSample2R?.voice_metrics
+      ? { ...voiceSample2R.voice_metrics, is_sample: true }
+      : null);
+  const isRealVoice = Boolean(voiceMetrics && voiceMetrics.is_sample === false);
+  const byRound = voiceMetrics?.by_round;
+  const hasRoundComparison = Boolean(
+    byRound && ((byRound['1R'] && byRound['1R'].question_count > 0) || (byRound['2R'] && byRound['2R'].question_count > 0))
+  );
 
   const downloadFile = (filename: string, content: string) => {
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
@@ -213,16 +238,22 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
             )}
           </section>
 
-          {/* Card 2: Filler Word Frequency Bar Chart (Sample Data) */}
+          {/* Card 2: Filler Word Frequency Bar Chart (Real Measured or Sample Data) */}
           <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <BarChart3 className="w-5 h-5 text-indigo-600" />
                 <span>음성 말버릇 빈도 분석</span>
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-                샘플 데이터
-              </span>
+              {isRealVoice ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold">
+                  실측 음성 분석 (전사 기준, 일부 누락 가능)
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                  샘플 데이터
+                </span>
+              )}
             </div>
 
             {voiceMetrics ? (
@@ -251,32 +282,77 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
                   </div>
                 </div>
 
+                {/* 1R vs 2R Round Comparison Table (when by_round exists) */}
+                {hasRoundComparison && byRound && (
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
+                    <div className="text-xs font-bold text-indigo-950">
+                      1R vs 2R 발화 속도 · 말버릇 비교
+                    </div>
+                    <table className="w-full text-[11px] text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-indigo-200 text-indigo-900">
+                          <th className="py-1 font-semibold">라운드</th>
+                          <th className="py-1 font-semibold text-right">문항 수</th>
+                          <th className="py-1 font-semibold text-right">발화 속도</th>
+                          <th className="py-1 font-semibold text-right">말버릇</th>
+                          <th className="py-1 font-semibold text-right">긴 침묵</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-indigo-100 text-slate-800">
+                        {(['1R', '2R'] as const).map((rKey) => {
+                          const r = byRound[rKey];
+                          if (!r || r.question_count <= 0) return null;
+                          return (
+                            <tr key={rKey}>
+                              <td className="py-1.5 font-bold">
+                                {rKey === '1R' ? '1R (인사)' : '2R (실무)'}
+                              </td>
+                              <td className="py-1.5 text-right">{r.question_count}개</td>
+                              <td className="py-1.5 text-right font-semibold">
+                                {r.speech_rate_spm} 음절/분
+                              </td>
+                              <td className="py-1.5 text-right font-semibold text-rose-700">
+                                {r.total_fillers}회
+                              </td>
+                              <td className="py-1.5 text-right">{r.long_pauses_count}회</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
                 {/* Horizontal Bar Chart */}
                 <div className="space-y-2.5">
                   <div className="text-xs font-semibold text-slate-700">
                     말버릇 단어별 빈도 막대 차트
                   </div>
-                  {Object.entries(voiceMetrics.filler_counts).map(([word, count]) => {
-                    const maxVal = Math.max(...Object.values(voiceMetrics.filler_counts), 1);
-                    const pct = Math.round((count / maxVal) * 100);
-                    return (
-                      <div key={word} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="font-bold text-slate-800">"{word}"</span>
-                          <span className="font-semibold text-indigo-700">{count}회</span>
+                  {Object.keys(voiceMetrics.filler_counts).length === 0 ? (
+                    <p className="text-xs text-slate-500">검출된 말버릇이 없습니다.</p>
+                  ) : (
+                    Object.entries(voiceMetrics.filler_counts).map(([word, count]) => {
+                      const maxVal = Math.max(...Object.values(voiceMetrics.filler_counts), 1);
+                      const pct = Math.round((count / maxVal) * 100);
+                      return (
+                        <div key={word} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-bold text-slate-800">"{word}"</span>
+                            <span className="font-semibold text-indigo-700">{count}회</span>
+                          </div>
+                          <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-rose-500 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-rose-500 transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
 
-                {voiceSample2R && (
+                {!isRealVoice && voiceSample2R && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
                     <div className="font-bold text-slate-800 flex items-center gap-1">
                       <Mic className="w-3.5 h-3.5 text-rose-500" />
@@ -289,7 +365,7 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
                 )}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">음성 샘플 데이터가 없습니다.</p>
+              <p className="text-xs text-slate-500">음성 데이터가 없습니다.</p>
             )}
           </section>
 
@@ -374,6 +450,150 @@ export const FeedbackDashboard: React.FC<FeedbackDashboardProps> = ({
             <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
               이 피드백은 AI의 의견입니다. 항목마다 내 원본 기록과 대조해서 판단하세요.
             </p>
+          </section>
+
+          {/* Card 5: Live Webcam Mirror Practice (Local Only, Zero Recording/Analysis) */}
+          <section className="lg:col-span-12 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <Camera className="w-5 h-5 text-indigo-600" />
+                  <span>웹캠 보면서 다시 답하기 연습</span>
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  캠 화면을 켜고 시선·표정·태도를 직접 보며 핵심 질문을 소리 내어 다시 연습해 보세요.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] text-slate-500">
+                  로컬 화면 전용 · 녹화·분석·서버 전송 없음
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mirrorCamera.isActive) {
+                      mirrorCamera.stop();
+                    } else {
+                      mirrorCamera.start();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                    mirrorCamera.isActive
+                      ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                      : 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  {mirrorCamera.isActive ? (
+                    <>
+                      <CameraOff className="w-4 h-4" />
+                      <span>웹캠 끄기</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-4 h-4" />
+                      <span>웹캠 켜기</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {mirrorCamera.error && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {mirrorCamera.error}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Left: Mirrored Webcam Preview */}
+              <div className="lg:col-span-6">
+                {mirrorCamera.isActive ? (
+                  <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-indigo-300 aspect-video shadow-inner">
+                    <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-semibold tracking-wide pointer-events-none whitespace-nowrap">
+                      ▲ 카메라 렌즈 바라보기
+                    </div>
+                    <video
+                      ref={mirrorCamera.attachVideo}
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{ transform: 'scaleX(-1)' }}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 aspect-video flex flex-col items-center justify-center text-center p-6 space-y-3">
+                    <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                      <Camera className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-xs font-bold text-slate-800">
+                        웹캠을 켜면 좌우 반전된 셀프 연습 화면이 표시됩니다
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        영상은 이 브라우저 화면에서만 보이며 저장·분석·전송되지 않습니다.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => mirrorCamera.start()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>웹캠 켜고 연습 시작하기</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Practice Question Teleprompter & Self-Check Guide */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-indigo-950">
+                      연습할 핵심 질문 선택
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(structured?.retry_questions || []).map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPracticeQIdx(idx)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                            practiceQIdx === idx
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-white border border-indigo-200 text-indigo-800 hover:bg-indigo-100'
+                          }`}
+                        >
+                          질문 {idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900 leading-relaxed bg-white p-3.5 rounded-xl border border-indigo-100">
+                    {structured?.retry_questions?.[practiceQIdx] ||
+                      '모의면접을 마치면 다시 답해 볼 핵심 질문 3개가 이곳에 표시됩니다.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                  <div className="font-bold text-slate-800">화면 보며 연습 포인트</div>
+                  <ul className="space-y-1.5 text-slate-700 list-disc pl-4">
+                    <li>
+                      <strong>시선:</strong> 답변할 때 질문 텍스트보다 위쪽 <strong>카메라 렌즈</strong>를
+                      바라보며 말하기
+                    </li>
+                    <li>
+                      <strong>첫 문장:</strong> 간투사(&quot;음&quot;, &quot;어&quot;) 대신 결론형 짧은 문장으로 시작하기
+                    </li>
+                    <li>
+                      <strong>표정·태도:</strong> 압박 질문을 떠올릴 때도 표정이 굳거나 시선이 아래로
+                      떨어지지 않게 유지하기
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
           </section>
         </div>
       )}

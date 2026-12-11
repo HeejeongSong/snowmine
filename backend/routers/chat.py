@@ -98,17 +98,34 @@ async def _gather_context_docs(
     student_id: str,
     bot_type: BotType,
     voice_metrics: Optional[dict[str, Any]] = None,
+    sub_mode: Optional[str] = None,
 ) -> tuple[dict[str, Optional[str]], Optional[dict[str, Any]]]:
+    progress = await state_store.get_progress(student_id)
+    job_id = progress.get("selected_job_id")
+    job = await school_api.get_job(job_id) if job_id else None
+    job_text = format_job_posting_text(job)
+
+    # Single-shot job competency analysis: ground strictly in <job_posting> only
+    if bot_type == "cover_letter" and sub_mode == "job":
+        return {"job_posting": job_text}, job
+
     resume_md = await storage.read_file(student_id, "resume.md")
     exp_md = await storage.read_file(student_id, "experience_notes.md")
     # Requirement 7: send finalized cover_letter_draft.md to interview chatbot.
     cover_final = await storage.read_file(student_id, "cover_letter_draft.md")
     cover_ai = await storage.read_file(student_id, "cover_letter_ai_draft.md")
     target_md = await storage.read_file(student_id, "target.md")
-    progress = await state_store.get_progress(student_id)
-    job_id = progress.get("selected_job_id") or "1081"
-    job = await school_api.get_job(job_id)
-    job_text = format_job_posting_text(job)
+
+    has_valid_job_analysis = bool(
+        progress.get("job_analysis_confirmed")
+        and job_id
+        and progress.get("job_analysis_job_id") == job_id
+    )
+    job_analysis_md = (
+        await storage.read_file(student_id, "job_analysis.md")
+        if has_valid_job_analysis
+        else None
+    )
 
     docs: dict[str, Optional[str]] = {
         "resume": resume_md,
@@ -118,11 +135,15 @@ async def _gather_context_docs(
     if bot_type == "interview":
         docs["cover_letter"] = cover_final or cover_ai
         docs["job_posting"] = job_text
+        if job_analysis_md:
+            docs["job_analysis"] = job_analysis_md
         if voice_metrics:
             docs["voice_metrics"] = json.dumps(voice_metrics, ensure_ascii=False)
     elif bot_type == "cover_letter":
         docs["cover_letter"] = cover_final or cover_ai
         docs["job_posting"] = job_text
+        if job_analysis_md:
+            docs["job_analysis"] = job_analysis_md
 
     return docs, job
 
@@ -150,14 +171,47 @@ async def stream_chat(
             detail="AI 챗봇 호출 전 개인정보·학습자료 전송 동의가 필요합니다.",
         )
 
-    interview_state = await state_store.get_interview_state(student_id)
-    history = await state_store.get_messages(student_id, bot_type)
-    docs, job = await _gather_context_docs(student_id, bot_type, req.voice_metrics)
+    selected_job_id = progress.get("selected_job_id")
+    is_job_analysis_valid = bool(
+        progress.get("job_analysis_confirmed")
+        and selected_job_id
+        and progress.get("job_analysis_job_id") == selected_job_id
+    )
+    cover_sub = (req.sub_mode or "coach_b") if bot_type == "cover_letter" else None
+    is_single_shot_job_analysis = bot_type == "cover_letter" and cover_sub == "job"
 
-    # Guardrail for Phase 2 / Coach B: do not generate draft before outline confirmation
+    # Job-first gates for cover_letter (applied identically in Mock and API modes)
+    if bot_type == "cover_letter":
+        if not selected_job_id:
+            raise HTTPException(
+                status_code=400,
+                detail="공고를 먼저 선택해 주세요.",
+            )
+        if cover_sub in ("coach_a", "coach_b") and not is_job_analysis_valid:
+            raise HTTPException(
+                status_code=400,
+                detail="공고 역량 분석을 먼저 승인해 주세요.",
+            )
+
+    interview_state = await state_store.get_interview_state(student_id)
+    # Single-shot job analysis does not read or pollute cover_letter conversation history
+    history = [] if is_single_shot_job_analysis else await state_store.get_messages(student_id, bot_type)
+
+    # Only inject <voice_metrics> into the interview chatbot when an aggregated
+    # voice_metrics payload is explicitly supplied (e.g., on end_interview or final turn).
+    # When voice_metrics is null/omitted (text-only interview), <voice_metrics> is omitted.
+    effective_voice_metrics = req.voice_metrics if (bot_type == "interview" and req.voice_metrics) else None
+    docs, job = await _gather_context_docs(
+        student_id,
+        bot_type,
+        effective_voice_metrics,
+        sub_mode=cover_sub,
+    )
+
+    # Guardrail for Phase 3 / Coach B: do not generate draft before outline confirmation
     if (
         bot_type == "cover_letter"
-        and (req.sub_mode or "coach_b") == "coach_b"
+        and cover_sub == "coach_b"
         and req.cover_letter_step == "draft"
         and not progress.get("outline_confirmed")
     ):
@@ -166,11 +220,11 @@ async def stream_chat(
             detail="학생이 개요를 확인하기 전에는 초안을 작성할 수 없습니다.",
         )
 
-    # Track voice metrics if supplied on interview turn
-    if bot_type == "interview" and req.voice_metrics:
-        vm_log = list(interview_state.get("voice_metrics_log") or [])
-        vm_log.append(req.voice_metrics)
-        interview_state["voice_metrics_log"] = vm_log
+    # Persist aggregated voice_metrics summary on interview_state when supplied
+    # (for Step 5 report visualization and distinguishing real vs sample measurements).
+    if bot_type == "interview" and effective_voice_metrics:
+        interview_state["voice_metrics_summary"] = effective_voice_metrics
+        interview_state["voice_metrics_log"] = [effective_voice_metrics]
         await state_store.save_interview_state(student_id, interview_state)
 
     # Determine effective user message to save & send
@@ -193,12 +247,26 @@ async def stream_chat(
             "진행 지시": "종료 및 experience_notes.md 출력" if req.action == "finish_experience" else "한 번에 한 질문씩 사실 확인",
         }
     elif bot_type == "cover_letter":
-        sub = req.sub_mode or "coach_b"
-        system_state_fields = {
-            "모드": "B_COACH_A (실습 A: 강점 분석·이력서 개선)" if sub == "coach_a" else "B_COACH_B (실습 B: 팩트 추적 자소서)",
-            "현재 자소서 단계": req.cover_letter_step or progress.get("cover_letter_stage", "input"),
-            "개요 확인 여부": "확인 완료" if progress.get("outline_confirmed") else "미확인 (초안 작성 금지)",
-        }
+        sub = cover_sub or "coach_b"
+        if sub == "job":
+            system_state_fields = {
+                "모드": "B_JOB_ANALYSIS (공고 역량 분석)",
+                "선택 공고 ID": selected_job_id or "",
+            }
+        elif sub == "coach_a":
+            system_state_fields = {
+                "모드": "B_COACH_A (실습 A: 강점 분석·이력서 개선)",
+                "선택 공고 ID": selected_job_id or "",
+                "공고 분석 확인 여부": "확인 완료" if is_job_analysis_valid else "미확인",
+            }
+        else:
+            system_state_fields = {
+                "모드": "B_COACH_B (실습 B: 팩트 추적 자소서)",
+                "선택 공고 ID": selected_job_id or "",
+                "공고 분석 확인 여부": "확인 완료" if is_job_analysis_valid else "미확인",
+                "현재 자소서 단계": req.cover_letter_step or progress.get("cover_letter_stage", "input"),
+                "개요 확인 여부": "확인 완료" if progress.get("outline_confirmed") else "미확인 (초안 작성 금지)",
+            }
     else:
         directive = ""
         if req.action == "start_round1":
@@ -238,14 +306,14 @@ async def stream_chat(
             }
         )
 
-        # Persist user message (skip hidden auto-trigger prompt on start_round1 so Q1 opens cleanly)
-        if effective_user_msg and req.action != "start_round1":
+        # Persist user message (skip hidden auto-trigger prompt on start_round1 and single-shot job analysis)
+        if effective_user_msg and req.action != "start_round1" and not is_single_shot_job_analysis:
             await state_store.append_message(
                 student_id,
                 bot_type,
                 "user",
                 effective_user_msg,
-                meta={"action": req.action, "voice_metrics": req.voice_metrics},
+                meta={"action": req.action},
             )
         await state_store.update_progress(student_id, {"has_started": True})
 
@@ -266,7 +334,7 @@ async def stream_chat(
                     student_id, {"experience_turn": next_turn}
                 )
             elif bot_type == "cover_letter":
-                sub = req.sub_mode or "coach_b"
+                sub = cover_sub or "coach_b"
                 stage = req.cover_letter_step or progress.get("cover_letter_stage", "input")
                 q_turn = int(progress.get("coach_b_question_turn", 0))
                 full_reply, updates = generate_mock_cover_letter_reply(
@@ -275,6 +343,7 @@ async def stream_chat(
                     question_turn=q_turn,
                     user_message=effective_user_msg,
                     outline_confirmed=bool(progress.get("outline_confirmed")),
+                    job_id=selected_job_id,
                 )
                 patch: dict[str, Any] = {}
                 if "next_stage" in updates:
@@ -331,14 +400,15 @@ async def stream_chat(
                 yield _sse_event({"type": "error", "message": str(exc)})
                 return
 
-        # Persist assistant message
-        await state_store.append_message(
-            student_id,
-            bot_type,
-            "assistant",
-            full_reply,
-            meta={"mode": mode_label, "action": req.action},
-        )
+        # Persist assistant message (skip for single-shot job analysis)
+        if not is_single_shot_job_analysis:
+            await state_store.append_message(
+                student_id,
+                bot_type,
+                "assistant",
+                full_reply,
+                meta={"mode": mode_label, "action": req.action},
+            )
 
         # Post-processing: parse structured documents per Requirement 7
         if bot_type == "experience":
@@ -349,8 +419,15 @@ async def stream_chat(
                     "content": extracted_exp,
                 }
         elif bot_type == "cover_letter":
-            sub = req.sub_mode or "coach_b"
-            if sub == "coach_a":
+            sub = cover_sub or "coach_b"
+            if sub == "job":
+                extracted_ja = extract_approval_doc(full_reply, "job_analysis.md")
+                if extracted_ja:
+                    pending_approval = {
+                        "filename": "job_analysis.md",
+                        "content": extracted_ja,
+                    }
+            elif sub == "coach_a":
                 extracted_str = extract_approval_doc(full_reply, "strengths.md")
                 if extracted_str:
                     pending_approval = {
@@ -364,15 +441,15 @@ async def stream_chat(
                         "filename": "experience_notes.md",
                         "content": extracted_exp,
                     }
-            extracted_draft = extract_approval_doc(full_reply, "cover_letter_ai_draft.md")
-            if extracted_draft:
-                await storage.write_file(
-                    student_id,
-                    "cover_letter_ai_draft.md",
-                    extracted_draft,
-                    archive_existing=True,
-                )
-                extra_meta["saved_ai_draft"] = True
+                extracted_draft = extract_approval_doc(full_reply, "cover_letter_ai_draft.md")
+                if extracted_draft:
+                    await storage.write_file(
+                        student_id,
+                        "cover_letter_ai_draft.md",
+                        extracted_draft,
+                        archive_existing=True,
+                    )
+                    extra_meta["saved_ai_draft"] = True
         elif bot_type == "interview":
             if interview_state.get("status") == "completed" or req.action == "end_interview":
                 parsed_out = parse_interview_outputs(full_reply)

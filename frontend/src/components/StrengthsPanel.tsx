@@ -12,6 +12,7 @@ import { api, streamChat } from '../api/client';
 
 interface StrengthsPanelProps {
   botMode: 'Mock' | 'API';
+  gateBlocked?: boolean;
   ensureConsent: () => Promise<boolean>;
   onGoToCoverLetterTab: () => void;
   onDocumentsChanged: () => void;
@@ -19,6 +20,7 @@ interface StrengthsPanelProps {
 
 export const StrengthsPanel: React.FC<StrengthsPanelProps> = ({
   botMode,
+  gateBlocked = false,
   ensureConsent,
   onGoToCoverLetterTab,
   onDocumentsChanged,
@@ -146,7 +148,7 @@ export const StrengthsPanel: React.FC<StrengthsPanelProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={streaming}
+                disabled={streaming || gateBlocked}
                 onClick={() =>
                   runCoachA(
                     'experience_notes.md를 바탕으로 근거 경험 번호(E01, E02 등)가 포함된 강점 후보 2개를 제안해 주세요.',
@@ -161,17 +163,17 @@ export const StrengthsPanel: React.FC<StrengthsPanelProps> = ({
 
               <button
                 type="button"
-                disabled={streaming || (!proposalText && !strengthsMd)}
+                disabled={streaming || gateBlocked || (!proposalText && !strengthsMd)}
                 onClick={() =>
                   runCoachA(
-                    '제안해 준 강점 후보 2개를 확정합니다. strengths.md 양식으로 정리하고 지원 직무에 맞춘 resume.md 개선안도 제시해 주세요.',
+                    '제안해 준 강점 후보 2개를 확정합니다. strengths.md 양식으로 정리하고 승인된 공고 역량(job_analysis.md) 기준 역량 갭 표와 resume.md 개선안을 제시해 주세요.',
                     'confirm'
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white text-xs font-bold shadow-sm"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>2. 강점 확정 &amp; 이력서 개선안 받기</span>
+                <span>2. 강점 확정 · 역량 갭 표 &amp; 이력서 개선안 받기</span>
               </button>
             </div>
 

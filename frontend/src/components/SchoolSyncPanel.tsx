@@ -540,7 +540,7 @@ export const SchoolSyncPanel: React.FC<SchoolSyncPanelProps> = ({
               onClick={onGoNext}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold"
             >
-              <span>2단계 자소서로 이동</span>
+              <span>2단계 SNOWISE 공고·역량으로 이동</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

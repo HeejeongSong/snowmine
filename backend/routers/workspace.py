@@ -12,6 +12,7 @@ from backend.services.doc_parser import (
     compute_line_diff,
     parse_cover_letter_ai_draft,
     parse_experience_entries,
+    parse_job_analysis,
     strip_ai_feedback_block,
 )
 
@@ -78,7 +79,7 @@ async def approve_document(
     req: ApproveDocRequest,
     session: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
-    """Save chatbot-proposed experience_notes.md / strengths.md / resume.md only after explicit student approval."""
+    """Save chatbot-proposed experience_notes.md / strengths.md / resume.md / job_analysis.md only after explicit student approval."""
     student_id = session["student_id"]
     archived = await storage.write_file(
         student_id,
@@ -89,12 +90,52 @@ async def approve_document(
     patch: dict[str, Any] = {"has_started": True}
     if req.filename == "strengths.md":
         patch["strengths_confirmed"] = True
+    elif req.filename == "job_analysis.md":
+        progress = await state_store.get_progress(student_id)
+        patch["job_analysis_confirmed"] = True
+        patch["job_analysis_job_id"] = progress.get("selected_job_id")
+        patch["cover_letter_stale"] = False
     await state_store.update_progress(student_id, patch)
     return {
         "ok": True,
         "filename": req.filename,
         "archived_previous": archived,
         "content": req.content,
+    }
+
+
+@router.get("/job-analysis")
+async def get_job_analysis(session: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
+    """Return parsed job_analysis.md items along with confirmation and staleness metadata."""
+    student_id = session["student_id"]
+    progress = await state_store.get_progress(student_id)
+    selected_job_id = progress.get("selected_job_id")
+    analysis_job_id = progress.get("job_analysis_job_id")
+    confirmed = bool(
+        progress.get("job_analysis_confirmed")
+        and selected_job_id
+        and analysis_job_id == selected_job_id
+    )
+    md = await storage.read_file(student_id, "job_analysis.md")
+    parsed = (
+        parse_job_analysis(md or "")
+        if confirmed
+        else {
+            "parse_success": False,
+            "items": [],
+            "unverified_items": [],
+            "raw_text": (md or "").strip(),
+        }
+    )
+    return {
+        "items": parsed["items"],
+        "unverified_items": parsed["unverified_items"],
+        "parse_success": parsed["parse_success"],
+        "raw_text": parsed["raw_text"],
+        "job_id": analysis_job_id,
+        "selected_job_id": selected_job_id,
+        "confirmed": confirmed,
+        "cover_letter_stale": bool(progress.get("cover_letter_stale")),
     }
 
 

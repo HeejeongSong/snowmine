@@ -14,8 +14,8 @@ interface ResumeChoiceModalProps {
 
 const STEP_NAMES: Record<number, string> = {
   1: '1. 학사연동·이력서',
-  2: '2. 팩트추적 자소서',
-  3: '3. SNOWISE 공고',
+  2: '2. SNOWISE 공고·역량',
+  3: '3. 팩트추적 자소서',
   4: '4. 모의면접',
   5: '5. 최종 리포트',
 };

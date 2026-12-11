@@ -70,10 +70,22 @@ async def select_job(
         raise HTTPException(status_code=404, detail="선택한 공고를 찾을 수 없습니다.")
 
     student_id = session["student_id"]
-    await state_store.update_progress(
-        student_id,
-        {"selected_job_id": req.job_id, "has_started": True},
-    )
+    prev_progress = await state_store.get_progress(student_id)
+    prev_job_id = prev_progress.get("selected_job_id")
+    prev_analysis_job_id = prev_progress.get("job_analysis_job_id")
+
+    patch: dict[str, Any] = {"selected_job_id": req.job_id, "has_started": True}
+    if prev_analysis_job_id != req.job_id:
+        patch["job_analysis_confirmed"] = False
+    if prev_job_id and prev_job_id != req.job_id:
+        # Job changed: mark previous cover letter stale and reset outline/stage
+        # so the student writes a cover letter tailored to the new job (existing files preserved until archive overwrite).
+        patch["cover_letter_stale"] = True
+        patch["outline_confirmed"] = False
+        patch["cover_letter_stage"] = "input"
+        patch["coach_b_question_turn"] = 0
+
+    await state_store.update_progress(student_id, patch)
     # Also persist target.md for chatbot context
     target_text = format_job_posting_text(job)
     await storage.write_file(student_id, "target.md", f"# 선택 공고 요약\n\n{target_text}\n", archive_existing=False)

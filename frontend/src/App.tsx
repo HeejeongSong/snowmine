@@ -168,20 +168,23 @@ export function App() {
         )}
 
         {currentStep === 2 && (
-          <FactTracePanel
+          <SnowwisePanel
             key={`step2-${refreshKey}`}
             botMode={session.bot_modes.cover_letter}
             ensureConsent={ensureConsent}
+            onJobSelected={() => setRefreshKey((k) => k + 1)}
             onGoNext={() => handleSelectStep(3)}
-            onDocumentsChanged={() => setRefreshKey((k) => k + 1)}
           />
         )}
 
         {currentStep === 3 && (
-          <SnowwisePanel
+          <FactTracePanel
             key={`step3-${refreshKey}`}
-            onJobSelected={() => setRefreshKey((k) => k + 1)}
+            botMode={session.bot_modes.cover_letter}
+            ensureConsent={ensureConsent}
+            onGoToJobStep={() => handleSelectStep(2)}
             onGoNext={() => handleSelectStep(4)}
+            onDocumentsChanged={() => setRefreshKey((k) => k + 1)}
           />
         )}
 
@@ -189,7 +192,9 @@ export function App() {
           <InterviewStage
             key={`step4-${refreshKey}`}
             botMode={session.bot_modes.interview}
+            studentId={session.student_id}
             ensureConsent={ensureConsent}
+            onGoToJobStep={() => handleSelectStep(2)}
             onInterviewComplete={() => handleSelectStep(5)}
           />
         )}

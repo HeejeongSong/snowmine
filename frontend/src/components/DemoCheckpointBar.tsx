@@ -27,8 +27,8 @@ interface DemoCheckpointBarProps {
 
 const STEPS = [
   { id: 1, label: '1. 학사연동·이력서', icon: Database },
-  { id: 2, label: '2. 팩트추적 자소서', icon: FileSearch },
-  { id: 3, label: '3. SNOWISE 공고', icon: Briefcase },
+  { id: 2, label: '2. SNOWISE 공고·역량', icon: Briefcase },
+  { id: 3, label: '3. 팩트추적 자소서', icon: FileSearch },
   { id: 4, label: '4. 모의면접', icon: MessageSquareCode },
   { id: 5, label: '5. 최종 리포트', icon: ClipboardCheck },
 ];

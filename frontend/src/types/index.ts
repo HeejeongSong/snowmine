@@ -9,6 +9,9 @@ export interface BotModes {
 export interface UserProgress {
   current_step: number;
   selected_job_id: string | null;
+  job_analysis_confirmed?: boolean;
+  job_analysis_job_id?: string | null;
+  cover_letter_stale?: boolean;
   consent_given: boolean;
   cover_letter_stage: string;
   cover_letter_question: string;
@@ -20,6 +23,25 @@ export interface UserProgress {
   has_started: boolean;
 }
 
+export interface JobAnalysisItem {
+  id: string;
+  name: string;
+  weight: string;
+  evidence: string;
+  question: string;
+}
+
+export interface JobAnalysis {
+  items: JobAnalysisItem[];
+  unverified_items: string[];
+  parse_success: boolean;
+  raw_text: string;
+  job_id: string | null;
+  selected_job_id: string | null;
+  confirmed: boolean;
+  cover_letter_stale: boolean;
+}
+
 export interface InterviewSetup {
   target_role: string;
   key_requirements: string[];
@@ -28,11 +50,49 @@ export interface InterviewSetup {
 
 export interface VoiceMetrics {
   speech_rate_spm: number;
-  speech_rate_status: string;
+  speech_rate_status?: string;
   total_fillers: number;
   filler_counts: Record<string, number>;
   long_pauses_count: number;
   filler_timestamps_sec?: Array<{ word: string; time: number }>;
+  is_sample?: boolean;
+}
+
+export interface RoundVoiceSummary {
+  question_count: number;
+  speech_rate_spm: number;
+  total_fillers: number;
+  long_pauses_count: number;
+}
+
+export interface PerQuestionVoiceMetric {
+  round: '1R' | '2R';
+  question: string;
+  speech_rate_spm: number;
+  total_fillers: number;
+  long_pauses_count: number;
+}
+
+export interface VoiceMetricsAggregate extends VoiceMetrics {
+  is_sample: boolean;
+  by_round?: {
+    '1R'?: RoundVoiceSummary;
+    '2R'?: RoundVoiceSummary;
+  };
+  per_question?: PerQuestionVoiceMetric[];
+}
+
+export interface SttWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface SttResponse {
+  transcript: string;
+  duration_sec: number;
+  words: SttWord[];
+  voice_metrics: VoiceMetrics;
 }
 
 export interface VoiceSample {
@@ -83,6 +143,7 @@ export interface InterviewState {
   intensity: string;
   setup: InterviewSetup | null;
   voice_metrics_log: VoiceMetrics[];
+  voice_metrics_summary?: VoiceMetricsAggregate | null;
   raw_final_output: string;
   parsed_feedback: InterviewReport | null;
 }
