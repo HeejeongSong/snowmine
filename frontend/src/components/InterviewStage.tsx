@@ -19,13 +19,15 @@ import {
   SlidersHorizontal,
   Square,
   StepForward,
+  Upload,
   User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { api, streamChat } from '../api/client';
+import { MarkdownMessage } from './MarkdownMessage';
 import { useMirrorCamera } from '../hooks/useMirrorCamera';
-import { useTTS } from '../hooks/useTTS';
+import { TTS_RATE_OPTIONS, useTTS } from '../hooks/useTTS';
 import { MAX_RECORDING_SEC, RecordedAudioResult, useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import type {
   ChatMessage,
@@ -51,6 +53,7 @@ interface InterviewStageProps {
   ensureConsent: () => Promise<boolean>;
   onGoToJobStep?: () => void;
   onInterviewComplete: () => void;
+  onOpenDocAttach?: () => void;
 }
 
 interface LiveVoiceDisplay {
@@ -148,6 +151,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
   ensureConsent,
   onGoToJobStep,
   onInterviewComplete,
+  onOpenDocAttach,
 }) => {
   const [job, setJob] = useState<JobPosting | null>(null);
   const [jobAnalysis, setJobAnalysis] = useState<JobAnalysis | null>(null);
@@ -268,8 +272,8 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
         setTargetRole(histRes.interview_state.setup.target_role);
         setSelectedReqs(histRes.interview_state.setup.key_requirements);
         setHardestExp(histRes.interview_state.setup.hardest_experience);
-      } else if (chosenJob) {
-        setTargetRole(chosenJob.detail.role || chosenJob.position);
+      } else if (chosenJob || (jaRes.confirmed && jaRes.items.length > 0)) {
+        setTargetRole(chosenJob ? chosenJob.detail.role || chosenJob.position : '첨부 공고 기준 지원 직무');
         const jaOptions =
           jaRes.confirmed && jaRes.items.length > 0
             ? [...jaRes.items]
@@ -279,10 +283,9 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                 })
                 .map((item) => `[${item.id} · ${item.weight}] ${item.name}`)
             : [];
-        const fallbackReqs = [
-          ...chosenJob.detail.qualifications,
-          ...chosenJob.detail.preferred,
-        ];
+        const fallbackReqs = chosenJob
+          ? [...chosenJob.detail.qualifications, ...chosenJob.detail.preferred]
+          : [];
         const prioritized = jaOptions.length > 0 ? jaOptions : fallbackReqs;
         setSelectedReqs(prioritized.slice(0, 2));
         if (parsedRes.experiences?.length) {
@@ -320,7 +323,6 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
   }, [interviewState?.status]);
 
   const requirementOptions = (() => {
-    if (!job) return [];
     const jaOptions =
       jobAnalysis?.confirmed && jobAnalysis.items.length > 0
         ? [...jobAnalysis.items]
@@ -330,7 +332,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
             })
             .map((item) => `[${item.id} · ${item.weight}] ${item.name}`)
         : [];
-    const jobReqs = [...job.detail.qualifications, ...job.detail.preferred];
+    const jobReqs = job ? [...job.detail.qualifications, ...job.detail.preferred] : [];
     return [...jaOptions, ...jobReqs];
   })();
 
@@ -544,7 +546,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
   };
 
   const handleToggleRealRecord = async () => {
-    if (transcribing || streaming || status === 'completed' || status === 'round1_done') return;
+    if (transcribing || streaming || recorder.isStarting || status === 'completed' || status === 'round1_done') return;
     if (recorder.isRecording) {
       recorder.stopRecording();
       return;
@@ -628,19 +630,23 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                 공고 요약을 확인하고 3가지 항목을 선택하면 1라운드(친절한 인사 면접관 Q1) 첫 질문부터 한 턴씩 진행됩니다.
               </p>
             </div>
-            <span
-              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                botMode === 'API'
-                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
-                  : 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
-              }`}
-            >
-              면접 챗봇: {botMode}
-            </span>
+            {botMode === 'API' && onOpenDocAttach && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={onOpenDocAttach}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm"
+                  title="면접용 이력서·경험 원장·공고 분석·자소서 파일 첨부"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>면접 문서 첨부</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="p-6 space-y-6">
-            {!job ? (
+            {!job && !jobAnalysis?.confirmed ? (
               <div className="p-5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
                 <div className="space-y-1">
                   <div className="font-bold text-sm">선택된 SNOWISE 공고가 없습니다.</div>
@@ -659,7 +665,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                   </button>
                 )}
               </div>
-            ) : (
+            ) : job ? (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-bold text-slate-900">
@@ -676,6 +682,15 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                 </p>
                 <p className="text-slate-600">
                   <strong>전형 절차:</strong> {job.detail.process}
+                </p>
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1 text-xs text-emerald-900">
+                <div className="font-bold">
+                  첨부된 공고 역량 분석(job_analysis.md) 기준으로 면접을 준비합니다 ({jobAnalysis?.items.length || 0}개 역량)
+                </div>
+                <p className="text-emerald-800">
+                  아래 지원 직무와 핵심 요건 2개를 확인한 뒤 1라운드를 바로 시작할 수 있습니다.
                 </p>
               </div>
             )}
@@ -899,9 +914,9 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
         isRound2 ? 'bg-slate-950 text-slate-100' : 'bg-blue-50/50 text-slate-900'
       }`}
     >
-      <div className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Main Interview Chat Area */}
-        <div className="lg:col-span-8 flex flex-col">
+      <div className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left Column: Main Interview Chat Area */}
+        <div className="lg:col-span-4 flex flex-col">
           <div
             className={`rounded-2xl border shadow-lg overflow-hidden flex flex-col ${
               isRound2
@@ -934,15 +949,6 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                         ? '2라운드 · 실무 면접관 (건조·팩트 검증)'
                         : '1라운드 · 인사 면접관 (친절·경험 맥락)'}
                     </h2>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        botMode === 'API'
-                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
-                          : 'bg-white/20 text-white'
-                      }`}
-                    >
-                      {botMode}
-                    </span>
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-white/85 mt-0.5 flex-wrap">
                     <span>
@@ -987,6 +993,34 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                       )}
                       <span>면접관 음성 {tts.muted ? 'OFF' : 'ON'}</span>
                     </button>
+
+                    <label
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border ${
+                        isRound2
+                          ? 'bg-slate-800 border-slate-700 text-slate-200'
+                          : 'bg-white/15 border-white/30 text-white'
+                      }`}
+                      title="면접관 음성 재생 속도 (다음 발화부터 적용)"
+                    >
+                      <span className="opacity-80">속도</span>
+                      <select
+                        value={tts.rate}
+                        onChange={(e) => tts.setRate(Number(e.target.value))}
+                        className={`bg-transparent font-bold outline-none cursor-pointer ${
+                          isRound2 ? 'text-slate-100' : 'text-white'
+                        }`}
+                      >
+                        {TTS_RATE_OPTIONS.map((opt) => (
+                          <option
+                            key={opt}
+                            value={opt}
+                            className="bg-slate-900 text-white"
+                          >
+                            {opt}x
+                          </option>
+                        ))}
+                      </select>
+                    </label>
 
                     {tts.isSpeaking && (
                       <button
@@ -1052,17 +1086,27 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                     )}
                     <div className="max-w-[82%] space-y-1">
                       <div
-                        className={`rounded-2xl px-4 py-3 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed ${
+                        className={`rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed ${
                           m.role === 'user'
                             ? isRound2
-                              ? 'bg-red-700 text-white'
-                              : 'bg-blue-700 text-white'
+                              ? 'bg-red-700 text-white whitespace-pre-wrap'
+                              : 'bg-blue-700 text-white whitespace-pre-wrap'
                             : isRound2
                             ? 'bg-slate-800 border border-slate-700 text-slate-100'
                             : 'bg-white border border-blue-100 text-slate-800 shadow-sm'
                         }`}
                       >
-                        {m.content || (streaming ? '...' : '')}
+                        {m.role === 'assistant' ? (
+                          m.content ? (
+                            <MarkdownMessage content={m.content} dark={isRound2} />
+                          ) : streaming ? (
+                            '...'
+                          ) : (
+                            ''
+                          )
+                        ) : (
+                          m.content
+                        )}
                       </div>
                       {m.role === 'assistant' && m.content && tts.supported && (
                         <div className="flex items-center gap-2 pl-1">
@@ -1187,6 +1231,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                   disabled={
                     streaming ||
                     transcribing ||
+                    recorder.isStarting ||
                     status === 'completed' ||
                     status === 'round1_done'
                   }
@@ -1204,7 +1249,12 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                       : `마이크로 직접 답변 녹음 (최대 ${MAX_RECORDING_SEC}초, 시작 시 면접관 음성 자동 중지)`
                   }
                 >
-                  {recorder.isRecording ? (
+                  {recorder.isStarting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>마이크 연결 중...</span>
+                    </>
+                  ) : recorder.isRecording ? (
                     <>
                       <Square className="w-3.5 h-3.5" />
                       <span>녹음 완료 ({recorder.remainingSec}초)</span>
@@ -1257,7 +1307,7 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
                       ? '위의 [2라운드 시작] 버튼을 눌러 주세요'
                       : '직접 답변을 입력하거나 [녹음 시작]으로 음성 답변을 전사해 전송하세요...'
                   }
-                  className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${
+                  className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${
                     isRound2
                       ? 'bg-slate-800 border-slate-700 text-white placeholder:text-slate-400 focus:border-red-500'
                       : 'bg-white border-slate-300 text-slate-900 focus:border-blue-500'
@@ -1333,8 +1383,8 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Mirror Self-View + Real/Sample Voice Analysis + Setup Summary */}
-        <div className="lg:col-span-4 space-y-4">
+        {/* Center Column: Mirror Self-View (aligned with top-center webcam) */}
+        <div className="lg:col-span-4 lg:sticky lg:top-4 space-y-4">
           {/* Mirror Self-View Panel (Local Only, Zero AI Analysis) */}
           <section
             className={`rounded-2xl border p-4 space-y-3 ${
@@ -1442,7 +1492,10 @@ export const InterviewStage: React.FC<InterviewStageProps> = ({
               </p>
             )}
           </section>
+        </div>
 
+        {/* Right Column: Real/Sample Voice Analysis + Setup Summary */}
+        <div className="lg:col-span-4 space-y-4">
           {/* Voice Speech & Filler Analysis Panel (Real STT or Sample) */}
           <section
             className={`rounded-2xl border p-4 space-y-3 ${

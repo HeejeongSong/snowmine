@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     STT_BASE_URL: str = "https://api.openai.com/v1"
     STT_MODEL: str = "whisper-1"
 
+    # OpenAI TTS 설정 (비워 두면 STT_API_KEY / STT_BASE_URL 자동 재사용)
+    TTS_API_KEY: str = ""
+    TTS_BASE_URL: str = ""
+    TTS_MODEL: str = "gpt-4o-mini-tts"
+    TTS_VOICE_1R: str = "nova"
+    TTS_VOICE_2R: str = "fable"
+
     # Mindlogic gateway chatbots often ignore client-supplied system messages.
     # Defaulting to user_prefix ensures [현재 시스템 상태] and XML docs are always received.
     STATE_INJECTION_MODE: str = "user_prefix"
@@ -110,6 +117,20 @@ class Settings(BaseSettings):
 
     def is_stt_configured(self) -> bool:
         api_key = (self.STT_API_KEY or "").strip()
+        return bool(api_key) and not api_key.startswith("mock-")
+
+    def get_tts_api_key(self) -> str:
+        return (self.TTS_API_KEY or self.STT_API_KEY or "").strip()
+
+    def get_tts_base_url(self) -> str:
+        return (
+            (self.TTS_BASE_URL or self.STT_BASE_URL or "https://api.openai.com/v1")
+            .strip()
+            .rstrip("/")
+        )
+
+    def is_tts_configured(self) -> bool:
+        api_key = self.get_tts_api_key()
         return bool(api_key) and not api_key.startswith("mock-")
 
     def get_bot_modes(self, mode_override: Optional[str] = None) -> dict[str, str]:

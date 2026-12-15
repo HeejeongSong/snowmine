@@ -37,6 +37,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions = {}) {
   onCompleteRef.current = onRecordingComplete;
 
   const [isRecording, setIsRecording] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [remainingSec, setRemainingSec] = useState(MAX_RECORDING_SEC);
   const [error, setError] = useState('');
 
@@ -116,9 +117,19 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions = {}) {
 
     cleanupResources();
     cancelledRef.current = false;
+    setIsStarting(true);
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const micPromise = navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        window.setTimeout(() => {
+          const err = new Error('MIC_TIMEOUT');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, 6000);
+      });
+      const stream = await Promise.race([micPromise, timeoutPromise]);
+      setIsStarting(false);
       streamRef.current = stream;
 
       const { mimeType, extension } = pickSupportedMime();
@@ -220,14 +231,23 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions = {}) {
 
       return true;
     } catch (err) {
+      setIsStarting(false);
       cleanupResources();
-      const domErr = err as { name?: string };
-      if (domErr?.name === 'NotAllowedError' || domErr?.name === 'PermissionDeniedError') {
-        setError('마이크 권한이 거부되었습니다. 브라우저 설정에서 허용하거나 텍스트로 답변을 입력해 주세요.');
+      const domErr = err as { name?: string; message?: string };
+      if (domErr?.name === 'TimeoutError') {
+        setError(
+          '마이크 권한 응답이 없습니다. IDE 내장 브라우저 탭에서는 마이크 권한이 차단될 수 있으니, 일반 Chrome/Edge 브라우저에서 http://127.0.0.1:5173/API 를 열어 사용해 주세요.'
+        );
+      } else if (domErr?.name === 'NotAllowedError' || domErr?.name === 'PermissionDeniedError') {
+        setError('마이크 권한이 거부되었습니다. 브라우저 주소창 왼쪽 아이콘에서 마이크를 허용하거나 Chrome/Edge에서 열어 주세요.');
       } else if (domErr?.name === 'NotFoundError' || domErr?.name === 'DevicesNotFoundError') {
-        setError('연결된 마이크 장치를 찾을 수 없습니다. 텍스트로 답변을 입력해 주세요.');
+        setError('연결된 마이크 장치를 찾을 수 없습니다. Windows 소리 설정을 확인하거나 텍스트로 답변을 입력해 주세요.');
+      } else if (domErr?.name === 'NotReadableError') {
+        setError('마이크가 다른 프로그램에서 사용 중입니다. 다른 앱을 닫고 다시 시도해 주세요.');
       } else {
-        setError('마이크를 시작할 수 없습니다. 텍스트 입력으로 면접을 계속 진행하실 수 있습니다.');
+        setError(
+          `마이크를 시작할 수 없습니다 (${domErr?.name || '오류'}). Chrome/Edge 브라우저에서 열어 보시거나 텍스트로 입력해 주세요.`
+        );
       }
       return false;
     }
@@ -250,6 +270,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions = {}) {
 
   return {
     isRecording,
+    isStarting,
     remainingSec,
     error,
     clearError: () => setError(''),

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getStoredToken, setStoredToken } from './api/client';
+import { api, getStoredToken, getUrlModeOverride, setStoredToken } from './api/client';
+import { ApiDocumentAttachModal } from './components/ApiDocumentAttachModal';
 import { ConsentModal } from './components/ConsentModal';
 import { DemoCheckpointBar } from './components/DemoCheckpointBar';
 import { DocumentEditorModal } from './components/DocumentEditorModal';
@@ -22,6 +23,10 @@ export function App() {
     filename: string;
     hintPoint?: string;
   } | null>(null);
+  const [docAttachModal, setDocAttachModal] = useState<{
+    open: boolean;
+    step?: 1 | 2 | 3 | 4;
+  }>({ open: false });
 
   // Requirement 8-3: Consent state
   const [consentGiven, setConsentGiven] = useState(false);
@@ -68,6 +73,10 @@ export function App() {
     };
     check();
   }, [hydrateFromServer]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [currentStep]);
 
   const handleLoginSuccess = async (newSession: SessionInfo) => {
     setSession(newSession);
@@ -141,6 +150,11 @@ export function App() {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
 
+  const urlMode = getUrlModeOverride();
+  const isApiMode =
+    urlMode !== 'mock' &&
+    (urlMode === 'api' || Object.values(session.bot_modes).includes('API'));
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
       <DemoCheckpointBar
@@ -148,10 +162,12 @@ export function App() {
         studentId={session.student_id}
         studentName={session.student_name}
         botModes={session.bot_modes}
+        isApiMode={isApiMode}
         consentGiven={consentGiven}
         loadingStep={loadingStep}
         onSelectStep={handleSelectStep}
         onOpenConsent={() => setConsentModalOpen(true)}
+        onOpenDocAttach={isApiMode ? () => setDocAttachModal({ open: true }) : undefined}
         onLogout={handleLogout}
         onReset={handleReset}
       />
@@ -164,6 +180,7 @@ export function App() {
             ensureConsent={ensureConsent}
             onGoNext={() => handleSelectStep(2)}
             onDocumentsChanged={() => setRefreshKey((k) => k + 1)}
+            onOpenDocAttach={isApiMode ? () => setDocAttachModal({ open: true, step: 1 }) : undefined}
           />
         )}
 
@@ -174,6 +191,7 @@ export function App() {
             ensureConsent={ensureConsent}
             onJobSelected={() => setRefreshKey((k) => k + 1)}
             onGoNext={() => handleSelectStep(3)}
+            onOpenDocAttach={isApiMode ? () => setDocAttachModal({ open: true, step: 2 }) : undefined}
           />
         )}
 
@@ -185,6 +203,7 @@ export function App() {
             onGoToJobStep={() => handleSelectStep(2)}
             onGoNext={() => handleSelectStep(4)}
             onDocumentsChanged={() => setRefreshKey((k) => k + 1)}
+            onOpenDocAttach={isApiMode ? () => setDocAttachModal({ open: true, step: 3 }) : undefined}
           />
         )}
 
@@ -196,6 +215,7 @@ export function App() {
             ensureConsent={ensureConsent}
             onGoToJobStep={() => handleSelectStep(2)}
             onInterviewComplete={() => handleSelectStep(5)}
+            onOpenDocAttach={isApiMode ? () => setDocAttachModal({ open: true, step: 4 }) : undefined}
           />
         )}
 
@@ -215,6 +235,14 @@ export function App() {
           hintPoint={editorModal.hintPoint}
           onClose={() => setEditorModal(null)}
           onSaved={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
+
+      {isApiMode && docAttachModal.open && (
+        <ApiDocumentAttachModal
+          focusStep={docAttachModal.step}
+          onClose={() => setDocAttachModal({ open: false })}
+          onDocumentsUpdated={() => setRefreshKey((k) => k + 1)}
         />
       )}
 

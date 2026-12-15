@@ -10,6 +10,7 @@ import {
   FileSearch,
   Loader2,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import { api, streamChat } from '../api/client';
 import type { JobAnalysis, JobPosting } from '../types';
@@ -20,6 +21,7 @@ interface SnowwisePanelProps {
   ensureConsent: () => Promise<boolean>;
   onJobSelected: (job: JobPosting) => void;
   onGoNext: () => void;
+  onOpenDocAttach?: () => void;
 }
 
 function weightBadgeClass(weight: string): string {
@@ -37,6 +39,7 @@ export const SnowwisePanel: React.FC<SnowwisePanelProps> = ({
   ensureConsent,
   onJobSelected,
   onGoNext,
+  onOpenDocAttach,
 }) => {
   const [jobs, setJobs] = useState<JobPosting[]>([]);
   const [selectedJob, setSelectedJob] = useState<JobPosting | null>(null);
@@ -179,18 +182,20 @@ export const SnowwisePanel: React.FC<SnowwisePanelProps> = ({
           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
             샘플 공고
           </span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-              botMode === 'API'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-sky-50 text-sky-700 border-sky-200'
-            }`}
-          >
-            역량 분석 챗봇: {botMode}
-          </span>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {botMode === 'API' && onOpenDocAttach && (
+            <button
+              type="button"
+              onClick={onOpenDocAttach}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+              title="공고 원문(target.md) 또는 공고 역량 분석(job_analysis.md) 파일 직접 첨부"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>공고·분석 파일 첨부</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setModalOpen(true)}

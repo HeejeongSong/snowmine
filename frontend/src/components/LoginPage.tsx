@@ -47,17 +47,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               />
             </div>
             <div>
-              <p className="text-xs text-sky-200 font-semibold">
-                AI 취업 준비 올인원 OS
+              <p className="text-xs text-sky-100 font-semibold tracking-wide">
+                <span className="text-rose-300 font-extrabold">Mine</span> My Potential. Make It{' '}
+                <span className="text-rose-300 font-extrabold">Mine</span>.
               </p>
               <h1 className="text-2xl font-extrabold tracking-wider leading-tight">
                 SNOWMINE
               </h1>
             </div>
           </div>
-          <p className="text-xs text-blue-100/90 leading-relaxed mt-2">
-            학생의 숨겨진 역량을 발굴하고, 교내 학사·비교과·봉사 데이터 연동부터 팩트 추적 자소서,
-            SNOWISE 공고 기반 라운드제 모의면접까지 한 흐름으로 검증합니다.
+          <p className="text-xs text-blue-100 leading-relaxed mt-2.5">
+            숨겨진 경험을 꺼내 <strong className="text-white font-semibold">내 강점</strong>으로.
+            <br />
+            학사 연동 · 팩트 추적 자소서 · 실전 모의면접까지 한 번에 완성합니다.
           </p>
           <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-blue-950/60 border border-blue-700/60 px-3 py-1.5 text-[11px]">
             <span className="text-blue-100">

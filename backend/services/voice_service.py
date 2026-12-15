@@ -44,6 +44,14 @@ class SttApiError(RuntimeError):
     """Raised when upstream Whisper STT call fails (never silently fall back to Mock)."""
 
 
+class TtsNotConfiguredError(RuntimeError):
+    """Raised when neither TTS_API_KEY nor STT_API_KEY is configured."""
+
+
+class TtsApiError(RuntimeError):
+    """Raised when upstream OpenAI TTS call fails."""
+
+
 def validate_audio_upload(filename: Optional[str], size_bytes: int) -> str:
     if size_bytes <= 0:
         raise SttValidationError("녹음된 오디오 데이터가 비어 있습니다.")
@@ -261,3 +269,86 @@ async def transcribe_audio_bytes(
         "words": words,
         "voice_metrics": voice_metrics,
     }
+
+
+def _strip_markdown_for_tts(raw: str) -> str:
+    text = raw or ""
+    text = re.sub(r"```[\s\S]*?```", " ", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    text = re.sub(r"__([^_]+)__", r"\1", text)
+    text = re.sub(r"\*([^*]+)\*", r"\1", text)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*+]\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"\[Q\d+(?:/\d+)?\]", "", text, flags=re.IGNORECASE)
+    # Remove parenthesized English duplicates right after Korean (e.g., 클라우드브릿지 (CloudBridge) -> 클라우드브릿지)
+    text = re.sub(r"([가-힣])\s*\([A-Za-z][A-Za-z0-9\s.,/&+\-]*\)", r"\1", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:2000]
+
+
+async def synthesize_speech_bytes(
+    text: str,
+    round_no: int = 1,
+    speed: float = 1.15,
+) -> bytes:
+    """
+    Synthesize natural Korean interviewer speech via OpenAI TTS (reusing STT_API_KEY by default).
+    Returns MP3 bytes directly in memory with zero disk storage.
+    """
+    if not settings.is_tts_configured():
+        raise TtsNotConfiguredError(
+            "TTS_NOT_CONFIGURED: .env에 STT_API_KEY(또는 TTS_API_KEY)가 설정되지 않았습니다."
+        )
+
+    cleaned = _strip_markdown_for_tts(text)
+    if not cleaned:
+        raise TtsApiError("음성으로 변환할 텍스트가 비어 있습니다.")
+
+    api_key = settings.get_tts_api_key()
+    base_url = settings.get_tts_base_url()
+    model = (settings.TTS_MODEL or "gpt-4o-mini-tts").strip()
+    voice = (
+        (settings.TTS_VOICE_2R or "fable").strip()
+        if round_no == 2
+        else (settings.TTS_VOICE_1R or "nova").strip()
+    )
+    instructions = (
+        "Speak in Korean as an experienced technical interviewer. Maintain a calm, direct, and composed tone. Use clear articulation, a moderate pace, and natural pauses. Be objective and analytical. Avoid excessive warmth, enthusiasm, or exaggerated intonation."
+        if round_no == 2
+        else "Speak in Korean as an experienced HR interviewer. Maintain a calm, professional, and composed tone. Use clear articulation, a moderate pace, and natural pauses. Be courteous but impartial. Avoid excessive warmth, enthusiasm, or exaggerated intonation."
+    )
+
+    def _call_tts() -> bytes:
+        client = OpenAI(api_key=api_key, base_url=base_url, timeout=30.0)
+        try:
+            kwargs: dict[str, Any] = {
+                "model": model,
+                "voice": voice,
+                "input": cleaned,
+                "speed": 1.0,
+                "response_format": "mp3",
+            }
+            if model == "gpt-4o-mini-tts":
+                kwargs["instructions"] = instructions
+            resp = client.audio.speech.create(**kwargs)
+            return resp.read()
+        except Exception:
+            if model != "tts-1":
+                resp = client.audio.speech.create(
+                    model="tts-1",
+                    voice=voice,
+                    input=cleaned,
+                    speed=1.0,
+                    response_format="mp3",
+                )
+                return resp.read()
+            raise
+
+    try:
+        return await asyncio.to_thread(_call_tts)
+    except TtsNotConfiguredError:
+        raise
+    except Exception as exc:
+        raise TtsApiError(f"음성 합성(TTS) API 호출에 실패했습니다: {exc}") from exc

@@ -16,6 +16,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Upload,
   User,
 } from 'lucide-react';
 import { api, streamChat } from '../api/client';
@@ -26,6 +27,7 @@ import type {
   JobPosting,
   ParsedCoverLetter,
 } from '../types';
+import { MarkdownMessage } from './MarkdownMessage';
 import { StrengthsPanel } from './StrengthsPanel';
 
 interface FactTracePanelProps {
@@ -34,6 +36,7 @@ interface FactTracePanelProps {
   onGoToJobStep: () => void;
   onGoNext: () => void;
   onDocumentsChanged: () => void;
+  onOpenDocAttach?: () => void;
 }
 
 type CoverStageId = 'input' | 'interpret' | 'material' | 'questions' | 'outline' | 'draft';
@@ -56,6 +59,7 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
   onGoToJobStep,
   onGoNext,
   onDocumentsChanged,
+  onOpenDocAttach,
 }) => {
   // Requirement 8-5: Strengths Analysis (Coach A) tab comes BEFORE Cover Letter (Coach B)
   const [activeTab, setActiveTab] = useState<'strengths' | 'cover_letter'>('strengths');
@@ -135,6 +139,10 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [activeTab]);
 
   useEffect(() => {
     if (chatMessages.length > 0 && chatScrollRef.current) {
@@ -383,15 +391,17 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
             <span>자소서 작성 · 팩트 추적 (실습 B)</span>
           </button>
 
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-              botMode === 'API'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-sky-50 text-sky-700 border-sky-200'
-            }`}
-          >
-            작성 코치: {botMode}
-          </span>
+          {botMode === 'API' && onOpenDocAttach && (
+            <button
+              type="button"
+              onClick={onOpenDocAttach}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+              title="이력서·경험 원장·공고 분석 문서 파일 첨부"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>경험·역량 첨부</span>
+            </button>
+          )}
         </div>
 
         <button
@@ -709,13 +719,23 @@ export const FactTracePanel: React.FC<FactTracePanelProps> = ({
                           </div>
                         )}
                         <div
-                          className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs whitespace-pre-wrap leading-relaxed ${
+                          className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                             m.role === 'user'
-                              ? 'bg-blue-700 text-white'
+                              ? 'bg-blue-700 text-white whitespace-pre-wrap'
                               : 'bg-slate-50 border border-slate-200 text-slate-800'
                           }`}
                         >
-                          {m.content || (streaming ? '...' : '')}
+                          {m.role === 'assistant' ? (
+                            m.content ? (
+                              <MarkdownMessage content={m.content} />
+                            ) : streaming ? (
+                              '...'
+                            ) : (
+                              ''
+                            )
+                          ) : (
+                            m.content
+                          )}
                         </div>
                         {m.role === 'user' && (
                           <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">

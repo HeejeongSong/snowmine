@@ -199,10 +199,134 @@ def extract_approval_doc(text: str, expected_type: str) -> Optional[str]:
     return None
 
 
+def _clean_md_cell(text: str) -> str:
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", text or "")
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def _infer_weight(text: str) -> str:
+    t = text or ""
+    if any(k in t for k in ("높음", "필수", "자격 요건", "자격요건", "핵심")):
+        return "높음"
+    if any(k in t for k in ("낮음", "참고")):
+        return "낮음"
+    return "보통"
+
+
+def _parse_job_analysis_table(raw: str) -> list[dict[str, str]]:
+    """Fallback parser for real-API Markdown tables like | 핵심 역량 | 공고 원문 근거 | ... |."""
+    items: list[dict[str, str]] = []
+    headers: list[str] = []
+    in_table = False
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|") or stripped.count("|") < 2:
+            if in_table and items:
+                break
+            headers = []
+            in_table = False
+            continue
+
+        cols = [_clean_md_cell(c) for c in stripped.strip("|").split("|")]
+        if not cols or all(not c for c in cols):
+            continue
+
+        # Separator row (|---|---|---|)
+        if all(set(c.replace(":", "").replace("-", "").strip()) == set() for c in cols):
+            in_table = True
+            continue
+
+        if not headers:
+            headers = cols
+            continue
+
+        # Map columns dynamically by header semantics
+        id_val = ""
+        name = ""
+        weight = ""
+        evidence = ""
+        question = ""
+
+        for idx, val in enumerate(cols):
+            if not val:
+                continue
+            hdr = headers[idx] if idx < len(headers) else ""
+            if any(k in hdr for k in ("ID", "코드", "번호")) and JOB_COMPETENCY_ID_PATTERN.search(val):
+                id_val = JOB_COMPETENCY_ID_PATTERN.search(val).group(0)  # type: ignore[union-attr]
+            elif any(k in hdr for k in ("역량", "항목", "요건")) and not name:
+                m_id = JOB_COMPETENCY_ID_PATTERN.search(val)
+                if m_id and not id_val:
+                    id_val = m_id.group(0)
+                    name = re.sub(r"^J\d{2}[\.\s:-]*", "", val).strip()
+                else:
+                    name = val
+            elif any(k in hdr for k in ("비중", "중요", "구분")):
+                weight = val
+            elif any(k in hdr for k in ("근거", "원문")):
+                evidence = val
+            elif any(k in hdr for k in ("질문", "수준", "설명", "요구", "내용")):
+                question = f"{question} {val}".strip() if question else val
+            else:
+                if not name:
+                    name = val
+                elif not evidence:
+                    evidence = val
+                else:
+                    question = f"{question} {val}".strip() if question else val
+
+        if not name:
+            continue
+
+        comp_id = id_val or f"J{len(items) + 1:02d}"
+        resolved_weight = weight or _infer_weight(f"{evidence} {question}")
+        items.append(
+            {
+                "id": comp_id,
+                "name": name,
+                "weight": resolved_weight,
+                "evidence": evidence,
+                "question": question,
+            }
+        )
+
+    return items
+
+
+def _parse_job_analysis_numbered(raw: str) -> list[dict[str, str]]:
+    """Secondary fallback for numbered or bold bullet competency lists."""
+    items: list[dict[str, str]] = []
+    pattern = re.compile(
+        r"(?m)^(?:\d+\.\s+|-\s+)(?:\*\*)?([^:\n*]+?)(?:\*\*)?\s*[:\-–]\s*(.+)$"
+    )
+    for m in pattern.finditer(raw):
+        name = _clean_md_cell(m.group(1))
+        desc = _clean_md_cell(m.group(2))
+        if not name or len(name) > 60 or name in ("공고번호", "기업", "직무", "비중", "공고 근거", "확인 질문"):
+            continue
+        items.append(
+            {
+                "id": f"J{len(items) + 1:02d}",
+                "name": name,
+                "weight": _infer_weight(desc),
+                "evidence": desc,
+                "question": "",
+            }
+        )
+        if len(items) >= 8:
+            break
+    return items
+
+
 def parse_job_analysis(md_text: str) -> dict[str, Any]:
     """
     Parse job_analysis.md into structured J01..J06 competency items.
-    If parsing fails, preserve raw_text with parse_success=False.
+    Supports:
+      1) Standard '### J01. [역량명]' heading format
+      2) Real-API Markdown table format (| 핵심 역량 | 공고 원문 근거 | ... |)
+      3) Numbered / bold bullet list format
+    If all parsers fail, preserve raw_text with parse_success=False.
     """
     raw = (md_text or "").strip()
     if not raw:
@@ -214,26 +338,26 @@ def parse_job_analysis(md_text: str) -> dict[str, Any]:
         }
 
     items: list[dict[str, str]] = []
-    # Match sections starting with ### J01. [역량명]
+    # 1) Match sections starting with ### J01. [역량명] (or ## J01.)
     h3_pattern = re.compile(
-        r"(?m)^###\s+(J\d{2})[\.\s:-]+([^\n]+)\n(.*?)(?=\n###\s+J\d{2}|\n##\s+|\Z)",
+        r"(?m)^#{2,4}\s+(?:\*\*)?(J\d{2})(?:\*\*)?[\.\s:-]+([^\n]+)\n(.*?)(?=\n#{2,4}\s+(?:\*\*)?J\d{2}|\n##\s+|\Z)",
         flags=re.DOTALL,
     )
     for m in h3_pattern.finditer(raw):
         comp_id = m.group(1).strip()
-        name = m.group(2).strip()
+        name = _clean_md_cell(m.group(2))
         body = m.group(3).strip()
         weight = "보통"
         evidence = ""
         question = ""
         for line in body.splitlines():
-            clean = line.strip().lstrip("-").strip()
+            clean = _clean_md_cell(line.strip().lstrip("-*").strip())
             if clean.startswith("비중:"):
                 weight = clean.split("비중:", 1)[1].strip() or "보통"
-            elif clean.startswith("공고 근거:"):
-                evidence = clean.split("공고 근거:", 1)[1].strip()
-            elif clean.startswith("확인 질문:"):
-                question = clean.split("확인 질문:", 1)[1].strip()
+            elif clean.startswith("공고 근거:") or clean.startswith("근거:"):
+                evidence = clean.split(":", 1)[1].strip()
+            elif clean.startswith("확인 질문:") or clean.startswith("요구 수준:"):
+                question = clean.split(":", 1)[1].strip()
         items.append(
             {
                 "id": comp_id,
@@ -243,6 +367,14 @@ def parse_job_analysis(md_text: str) -> dict[str, Any]:
                 "question": question,
             }
         )
+
+    # 2) Fallback: Markdown table output from real API
+    if not items:
+        items = _parse_job_analysis_table(raw)
+
+    # 3) Fallback: Numbered / bold bullet list
+    if not items:
+        items = _parse_job_analysis_numbered(raw)
 
     unverified_sec = _extract_h2_section(raw, "공고에서 확인되지 않은 항목")
     unverified_items = [

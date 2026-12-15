@@ -8,6 +8,7 @@ import {
   LogOut,
   MessageSquareCode,
   RotateCcw,
+  Upload,
 } from 'lucide-react';
 import type { BotModes } from '../types';
 import { getUrlModeOverride } from '../api/client';
@@ -17,10 +18,12 @@ interface DemoCheckpointBarProps {
   studentId: string;
   studentName: string;
   botModes: BotModes;
+  isApiMode?: boolean;
   consentGiven: boolean;
   loadingStep: boolean;
   onSelectStep: (step: number) => void;
   onOpenConsent: () => void;
+  onOpenDocAttach?: () => void;
   onLogout: () => void;
   onReset: () => void;
 }
@@ -38,10 +41,12 @@ export const DemoCheckpointBar: React.FC<DemoCheckpointBarProps> = ({
   studentId,
   studentName,
   botModes,
+  isApiMode = false,
   consentGiven,
   loadingStep,
   onSelectStep,
   onOpenConsent,
+  onOpenDocAttach,
   onLogout,
   onReset,
 }) => {
@@ -60,9 +65,6 @@ export const DemoCheckpointBar: React.FC<DemoCheckpointBarProps> = ({
             />
             <span className="font-extrabold text-sm text-white tracking-wider">SNOWMINE</span>
           </div>
-          <span className="inline-flex items-center rounded bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-            데모용 가상 데이터
-          </span>
           <div className="inline-flex items-center rounded-md bg-slate-800 border border-slate-700 p-0.5 text-[11px]">
             <a
               href="/mock"
@@ -103,6 +105,17 @@ export const DemoCheckpointBar: React.FC<DemoCheckpointBarProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
+          {isApiMode && onOpenDocAttach && (
+            <button
+              type="button"
+              onClick={onOpenDocAttach}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm transition-colors"
+              title="실제 API 챗봇 테스트용 문서 파일(.md/.txt) 첨부"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>문서 첨부 (API)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenConsent}

@@ -102,8 +102,9 @@ async def _gather_context_docs(
 ) -> tuple[dict[str, Optional[str]], Optional[dict[str, Any]]]:
     progress = await state_store.get_progress(student_id)
     job_id = progress.get("selected_job_id")
-    job = await school_api.get_job(job_id) if job_id else None
-    job_text = format_job_posting_text(job)
+    job = await school_api.get_job(job_id) if (job_id and job_id != "custom") else None
+    target_md = await storage.read_file(student_id, "target.md")
+    job_text = format_job_posting_text(job) if job else (target_md or "")
 
     # Single-shot job competency analysis: ground strictly in <job_posting> only
     if bot_type == "cover_letter" and sub_mode == "job":
@@ -114,7 +115,6 @@ async def _gather_context_docs(
     # Requirement 7: send finalized cover_letter_draft.md to interview chatbot.
     cover_final = await storage.read_file(student_id, "cover_letter_draft.md")
     cover_ai = await storage.read_file(student_id, "cover_letter_ai_draft.md")
-    target_md = await storage.read_file(student_id, "target.md")
 
     has_valid_job_analysis = bool(
         progress.get("job_analysis_confirmed")
@@ -252,6 +252,7 @@ async def stream_chat(
             system_state_fields = {
                 "모드": "B_JOB_ANALYSIS (공고 역량 분석)",
                 "선택 공고 ID": selected_job_id or "",
+                "출력 형식": "```markdown 코드블록 안에 '# 공고 역량 분석 (job_analysis.md)' 제목과 '### J01. [역량명]' ~ '### J06. [역량명]' 형식(각 항목에 '- 비중: 높음/보통', '- 공고 근거: ...', '- 확인 질문: ...')으로 출력",
             }
         elif sub == "coach_a":
             system_state_fields = {

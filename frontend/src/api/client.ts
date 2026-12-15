@@ -180,6 +180,59 @@ export const api = {
       }
     ),
 
+  uploadWorkspaceFile: async (
+    docType:
+      | 'resume.md'
+      | 'experience_notes.md'
+      | 'job_analysis.md'
+      | 'cover_letter_draft.md'
+      | 'target.md'
+      | 'strengths.md',
+    file: File
+  ): Promise<{
+    ok: boolean;
+    filename: string;
+    original_filename: string;
+    chars: number;
+    archived_previous: string | null;
+    content: string;
+    progress: UserProgress;
+  }> => {
+    const token = getStoredToken();
+    const modeOverride = getUrlModeOverride();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (modeOverride) {
+      headers['X-Bot-Mode-Override'] = modeOverride;
+    }
+    const formData = new FormData();
+    formData.append('doc_type', docType);
+    formData.append('file', file, file.name);
+    const resp = await fetch('/api/workspace/upload', {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!resp.ok) {
+      let detail = `파일 업로드 실패 (HTTP ${resp.status})`;
+      try {
+        const errData = await resp.json();
+        if (errData?.detail) detail = errData.detail;
+      } catch {
+        // ignore json parse failure
+      }
+      throw new Error(detail);
+    }
+    return resp.json();
+  },
+
+  getSampleTemplate: (filename: string) =>
+    apiFetch<{ filename: string; content: string }>(
+      `/api/workspace/sample-template/${encodeURIComponent(filename)}`
+    ),
+
   getJobAnalysis: () => apiFetch<JobAnalysis>('/api/workspace/job-analysis'),
 
   finalizeCoverLetter: (content: string) =>
@@ -265,6 +318,33 @@ export const api = {
       throw new Error(detail);
     }
     return resp.json() as Promise<SttResponse>;
+  },
+
+  synthesizeSpeech: async (
+    payload: { text: string; round: 1 | 2; speed: number },
+    signal?: AbortSignal
+  ): Promise<Blob> => {
+    const token = getStoredToken();
+    const modeOverride = getUrlModeOverride();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (modeOverride) {
+      headers['X-Bot-Mode-Override'] = modeOverride;
+    }
+    const resp = await fetch('/api/voice/tts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!resp.ok) {
+      throw new Error(`TTS_UNAVAILABLE_${resp.status}`);
+    }
+    return resp.blob();
   },
 
   loadCheckpoint: (step: number) =>

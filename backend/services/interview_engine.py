@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from backend.config import settings
@@ -53,7 +54,8 @@ def generate_mock_interview_reply(
     """
     data = chatbot_client.load_mock_json("interview_mock.json")
     state = dict(interview_state)
-    company = (job or {}).get("company", "클라우드브릿지 (CloudBridge)")
+    raw_company = (job or {}).get("company", "클라우드브릿지")
+    company = re.sub(r"([가-힣])\s*\([A-Za-z][A-Za-z0-9\s.,/&+\-]*\)", r"\1", raw_company).strip()
     position = (job or {}).get("position", "주니어 데이터 분석가 (신입)")
 
     msg_clean = (user_message or "").strip()

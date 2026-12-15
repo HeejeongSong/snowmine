@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
+from pydantic import BaseModel, Field
 
 from backend.config import settings
 from backend.routers.auth import require_auth
@@ -12,6 +13,9 @@ from backend.services.voice_service import (
     SttApiError,
     SttNotConfiguredError,
     SttValidationError,
+    TtsApiError,
+    TtsNotConfiguredError,
+    synthesize_speech_bytes,
     transcribe_audio_bytes,
 )
 
@@ -109,3 +113,34 @@ async def speech_to_text(
     finally:
         audio_bytes = b""
         await file.close()
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=3000)
+    round: int = Field(default=1, ge=1, le=2)
+    speed: float = Field(default=1.15, ge=0.75, le=1.5)
+
+
+@router.post("/tts")
+async def text_to_speech(
+    payload: TtsRequest,
+    session: dict[str, Any] = Depends(require_auth),
+) -> Response:
+    """
+    Synthesize interviewer voice via OpenAI TTS (reusing STT_API_KEY by default).
+    Works in /, /API, and /mock whenever an API key is configured in .env;
+    returns 503 only when no key is configured so frontend falls back to browser TTS.
+    """
+    del session
+
+    try:
+        audio_bytes = await synthesize_speech_bytes(
+            text=payload.text,
+            round_no=payload.round,
+            speed=payload.speed,
+        )
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    except TtsNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TtsApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
